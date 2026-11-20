@@ -67,11 +67,14 @@ marketing = [
 configuration = [
     "django-configurations>=2.5.1",
 ]
+labels = [
+    "djangorestframework>=3.15.2",
+]
 future-audit = [
     "dockerflow>=2026.3.4",
 ]
 all = [
-    "django-lasuite[configuration,drf,future-audit,malware-detection,marketing,oidc-login,oidc-resource-server]",
+    "django-lasuite[configuration,drf,future-audit,labels,malware-detection,marketing,oidc-login,oidc-resource-server]",
 ]
 
 [dependency-groups]

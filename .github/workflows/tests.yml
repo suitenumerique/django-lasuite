@@ -97,6 +97,8 @@ jobs:
             apps: future.logging.audit
           - extra: drf
             apps: drf
+          - extra: labels
+            apps: labels
           - extra: malware-detection
             apps: malware_detection
           - extra: marketing

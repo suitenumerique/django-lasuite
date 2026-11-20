@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- 🏷️(labels) introduce the labels application
+
 ## [1.4.0] - 2026-12-18
 
 ### Added
