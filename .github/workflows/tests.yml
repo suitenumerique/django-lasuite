@@ -87,6 +87,8 @@ jobs:
             apps: configuration
           - extra: drf
             apps: drf
+          - extra: labels
+            apps: labels
           - extra: malware-detection
             apps: malware_detection
           - extra: marketing

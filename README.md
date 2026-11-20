@@ -12,6 +12,7 @@ dependencies as an extra, so you only install what you use:
 | `lasuite.admin`, `lasuite.tools` | `pip install django-lasuite`                       |
 | `lasuite.configuration`          | `pip install django-lasuite[configuration]`        |
 | `lasuite.drf`                    | `pip install django-lasuite[drf]`                  |
+| `lasuite.labels`                 | `pip install django-lasuite[labels]`               |
 | `lasuite.malware_detection`      | `pip install django-lasuite[malware-detection]`    |
 | `lasuite.marketing`              | `pip install django-lasuite[marketing]`            |
 | `lasuite.oidc_login`             | `pip install django-lasuite[oidc-login]`           |
