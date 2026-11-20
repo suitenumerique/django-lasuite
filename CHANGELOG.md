@@ -12,6 +12,7 @@ and this project adheres to
 
 - 🏷️(labels) introduce the labels application
 - 🏷️(labels) add the join registry for label dimensions
+- 🏷️(labels) add the product lattice and its atom encoding
 
 ## [1.4.0] - 2026-12-18
 
