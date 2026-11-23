@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ♻️(project) switch HTTP client from requests to httpx2 (except for
+  `mozilla-django-oidc`)
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

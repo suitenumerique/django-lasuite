@@ -1,9 +1,11 @@
 """Brevo marketing automation integration."""
 
+import json
 import logging
+from http import HTTPStatus
 from urllib.parse import quote_plus
 
-import requests
+import httpx2
 
 from lasuite.marketing.backends import ContactData
 from lasuite.marketing.exceptions import ContactCreationError, ContactCreationTransientError
@@ -12,16 +14,15 @@ from .base import BaseBackend
 
 logger = logging.getLogger(__name__)
 
-
 RETRYABLE_STATUS_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
 
 
-def _is_transient(err: requests.RequestException) -> bool:
+def _is_transient(err: Exception) -> bool:
     """Return True when the request failed for a reason worth retrying."""
-    response = getattr(err, "response", None)
-    if isinstance(err, requests.HTTPError) and response is not None:
-        return response.status_code in RETRYABLE_STATUS_CODES
-    return not isinstance(err, ValueError)
+    if isinstance(err, httpx2.HTTPStatusError):
+        return err.response.status_code in RETRYABLE_STATUS_CODES
+    # Network failures and timeouts; an unsupported scheme is a configuration error.
+    return isinstance(err, httpx2.TransportError) and not isinstance(err, httpx2.UnsupportedProtocol)
 
 
 class BrevoBackend(BaseBackend):
@@ -66,12 +67,16 @@ class BrevoBackend(BaseBackend):
         try:
             email = quote_plus(contact_data.email)
             url = f"https://api.brevo.com/v3/contacts/{email}"
-            response = requests.get(
-                url, params={"identifierType": "email_id"}, headers={"api-key": self._api_key}, timeout=timeout or 10
+            response = httpx2.get(
+                url,
+                params={"identifierType": "email_id"},
+                headers={"api-key": self._api_key},
+                timeout=timeout or 10,
+                follow_redirects=False,
             )
             response.raise_for_status()
             contact = response.json()
-        except requests.RequestException:
+        except (httpx2.HTTPError, json.JSONDecodeError):
             pass
         else:
             # Add the list_ids from the contact in the contact_data
@@ -94,18 +99,19 @@ class BrevoBackend(BaseBackend):
         }
 
         try:
-            response = requests.post(
+            response = httpx2.post(
                 "https://api.brevo.com/v3/contacts",
                 json=payload,
                 headers={"api-key": self._api_key},
                 timeout=timeout or 10,
+                follow_redirects=False,
             )
             response.raise_for_status()
-        except requests.RequestException as err:
+        except httpx2.HTTPError as err:
             error_class = ContactCreationTransientError if _is_transient(err) else ContactCreationError
             raise error_class("Failed to create contact in Brevo") from err
 
-        if response.status_code == requests.codes.created:
+        if response.status_code == HTTPStatus.CREATED:
             return response.json()
 
         return {}
