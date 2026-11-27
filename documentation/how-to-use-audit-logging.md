@@ -100,6 +100,10 @@ outcome from it. It captures objects retrieved through object permission
 checks. Set `self.audit_target` in a custom action or after creation when
 the view needs to supply the affected object.
 
+An audited DRF view or action can skip its audit event for the current request
+by setting `self.audit_skip = True`. To keep denied requests in the audit log,
+set the flag only after the relevant permission checks pass.
+
 To audit writes through Django's default admin site, replace
 `"django.contrib.admin"` in `INSTALLED_APPS` with
 `"lasuite.future.logging.audit.apps.AuditedAdminConfig"`. Keep the `admin.site.urls` route.
