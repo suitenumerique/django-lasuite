@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(malware_detection) check the file size before hashing it in the ICAP backend
+
 ## [1.2.1] - 2026-11-28
 
 ### Changed
