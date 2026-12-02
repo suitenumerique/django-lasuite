@@ -130,6 +130,14 @@ To audit writes through Django's default admin site, replace
 `"django.contrib.admin"` in `INSTALLED_APPS` with
 `"lasuite.future.logging.audit.apps.AuditedAdminConfig"`. Keep the `admin.site.urls` route.
 If you use `lasuite.admin` for header colors, keep it in `INSTALLED_APPS`.
+Successful admin writes and actions are recorded after the database commits.
+Unexpected deletion and action errors record the exception class.
+
+A `ModelAdmin` that inherits `AuditedModelAdminMixin` directly and overrides
+`delete_model()` or `delete_queryset()` without calling `super()` should wrap
+each custom delete with `with self.audit_deletion(request, obj)`. The helper
+preserves the target ID across deletion and records the outcome for that object.
+Call it around each attempted deletion in a custom bulk handler.
 
 Use `audit.log()` directly from a service, plain Django view, or worker.
 For example, after a worker completes a transcription:

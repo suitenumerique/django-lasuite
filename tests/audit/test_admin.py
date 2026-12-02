@@ -4,14 +4,15 @@ import pytest
 from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.test import RequestFactory
 
-from lasuite.future.logging.audit.admin import AuditedAdminSite
+from lasuite.future.logging.audit.admin import AuditedAdminSite, AuditedModelAdminMixin
 from tests.factories import UserFactory
 
 
 @pytest.mark.django_db
-def test_admin_group_creation_and_deletion(audit_events):
+def test_admin_group_creation_and_deletion(audit_events, django_capture_on_commit_callbacks):
     """The default site audits writes and preserves the target across deletion."""
     assert isinstance(admin.site, AuditedAdminSite)
     model_admin = admin.site.get_model_admin(Group)
@@ -20,9 +21,11 @@ def test_admin_group_creation_and_deletion(audit_events):
     group = Group.objects.create(name="Editors")
     group_id = str(group.pk)
 
-    model_admin.log_addition(request, group, "Added")
-    model_admin.log_deletions(request, [group])
-    model_admin.delete_model(request, group)
+    with django_capture_on_commit_callbacks(execute=True):
+        model_admin.log_addition(request, group, "Added")
+        model_admin.log_deletions(request, [group])
+        model_admin.delete_model(request, group)
+        assert audit_events == []
 
     added, deleted = audit_events
     assert added["event"]["action"] == "admin.group.create"
@@ -31,3 +34,66 @@ def test_admin_group_creation_and_deletion(audit_events):
     assert deleted["entity"]["target"]["id"] == group_id
     assert not Group.objects.filter(pk=group_id).exists()
     assert LogEntry.objects.filter(object_id=group_id).count() == 2
+
+
+@pytest.mark.django_db
+def test_admin_rollback_discards_write_and_action_events(audit_events, django_capture_on_commit_callbacks):
+    """Success events must not outlive a rollback."""
+    model_admin = admin.site.get_model_admin(Group)
+    request = RequestFactory().post("/admin/auth/group/")
+    request.user = UserFactory()
+    with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
+        group = Group.objects.create(name="Rolled back")
+        model_admin.log_addition(request, group, "Added")
+        model_admin.audit_action(request, "modify_groups", 1)
+        transaction.set_rollback(True)
+
+    assert audit_events == []
+
+
+class CustomGroupAdmin(AuditedModelAdminMixin, admin.ModelAdmin):
+    """Delete objects individually so each outcome can be audited."""
+
+    def delete_queryset(self, request, queryset):
+        """Delete in order and stop at the first failure."""
+        for obj in queryset:
+            with self.audit_deletion(request, obj):
+                if obj.name == "Blocked":
+                    raise RuntimeError("private storage details")
+                obj.delete()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_custom_bulk_deletion_audits_only_attempted_objects(audit_events):
+    """Keep earlier successes and identify the specific failed object."""
+    model_admin = CustomGroupAdmin(Group, admin.site)
+    request = RequestFactory().post("/admin/auth/group/")
+    request.user = UserFactory()
+    deleted, blocked, unattempted = [Group.objects.create(name=name) for name in ("Allowed", "Blocked", "Unattempted")]
+    groups = Group.objects.filter(pk__in=[deleted.pk, blocked.pk, unattempted.pk]).order_by("name")
+    with pytest.raises(RuntimeError, match="private storage details"):
+        model_admin.delete_queryset(request, groups)
+
+    success, failure = audit_events
+    assert success["event"]["outcome"] == "success"
+    assert success["entity"]["target"]["id"] == str(deleted.pk)
+    assert failure["event"]["outcome"] == "failure"
+    assert failure["entity"]["target"]["id"] == str(blocked.pk)
+    assert failure["error"] == {"type": "builtins.RuntimeError"}
+    assert Group.objects.filter(pk=unattempted.pk).exists()
+    assert "private storage details" not in str(audit_events)
+
+
+@pytest.mark.django_db
+def test_admin_failed_action_records_exception_type_only(audit_events):
+    """Unexpected action exceptions can contain data that is unsafe to log."""
+    model_admin = admin.site.get_model_admin(Group)
+    request = RequestFactory().post("/admin/auth/group/")
+    request.user = UserFactory()
+
+    model_admin.audit_action(request, "modify_groups", 1, error=ValueError("private payload"))
+
+    [event] = audit_events
+    assert event["event"]["outcome"] == "failure"
+    assert event["error"] == {"type": "builtins.ValueError"}
+    assert "private payload" not in str(event)
