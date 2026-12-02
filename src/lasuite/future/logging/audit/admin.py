@@ -22,12 +22,13 @@ import copy
 import logging
 from contextlib import contextmanager
 from enum import StrEnum
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from django.contrib.admin import ModelAdmin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.db import router, transaction
 
 from lasuite.admin.sites import LaSuiteAdminSite
 
@@ -35,7 +36,7 @@ from .actions import Action
 from .emitter import log
 from .enums import EventCategory, EventType, Outcome, Reason
 from .registry import model_options
-from .utils import render_value
+from .utils import exception_type, render_value
 
 ADMIN_ACCESS_ACTION = Action("admin.access", category=EventCategory.WEB, types=(EventType.ACCESS,))
 DIFF_ATTRIBUTE = "audit_admin_diff"
@@ -225,6 +226,12 @@ class AuditedModelAdminMixin:
             super().delete_queryset(request, queryset)
 
     @contextmanager
+    def audit_deletion(self, request, obj):
+        """Audit a custom deletion of one object, keeping its pre-delete identity."""
+        with self._audit_deletion_targets(request, [copy.copy(obj)]):
+            yield
+
+    @contextmanager
     def auditing_deletions(self, request, default_targets):
         """
         Record the deletions noted by ``log_deletions`` with their outcome.
@@ -236,6 +243,12 @@ class AuditedModelAdminMixin:
         setattr(request, PENDING_DELETIONS_ATTRIBUTE, None)
         if targets is None:
             targets = default_targets()
+        with self._audit_deletion_targets(request, targets):
+            yield
+
+    @contextmanager
+    def _audit_deletion_targets(self, request, targets):
+        """Record one outcome per attempted target while preserving deletion errors."""
         try:
             yield
         except Exception as error:
@@ -281,31 +294,43 @@ class AuditedModelAdminMixin:
     def audit_write(self, request, verb, obj, diff=None, *, error=None):  # pylint: disable=too-many-arguments
         """Emit one event for a write on ``obj``, a failed one if ``error`` is set."""
         model = obj.__class__
-        log(
+        _log_admin_write(
             action_name(model, verb),
             request=request,
-            outcome=Outcome.SUCCESS if error is None else Outcome.FAILURE,
-            reason=None if error is None else Reason.INTERNAL_ERROR,
+            using=obj._state.db or router.db_for_write(model, instance=obj),  # noqa: SLF001
             error=error,
             category=category_for(model),
             types=types_for(model, verb),
-            target=obj,
+            target=copy.copy(obj),
             **(diff or {}),
         )
 
     def audit_action(self, request, name, count, error=None):
         """Emit one event for a bulk action run on ``count`` objects."""
-        log(
+        _log_admin_write(
             action_name(self.model, AdminVerb.ACTION),
             request=request,
-            outcome=Outcome.SUCCESS if error is None else Outcome.FAILURE,
-            reason=None if error is None else Reason.INTERNAL_ERROR,
+            using=router.db_for_write(self.model),
             category=category_for(self.model),
             types=types_for(self.model, AdminVerb.ACTION),
             error=error,
             admin_action=name,
             count=count,
         )
+
+
+def _log_admin_write(action, *, using, error, **fields):
+    """Wait for successful writes to commit and keep raw exceptions out of the log."""
+    if error is not None:
+        log(
+            action,
+            outcome=Outcome.FAILURE,
+            reason=Reason.INTERNAL_ERROR,
+            error_type=exception_type(error),
+            **fields,
+        )
+        return
+    transaction.on_commit(partial(log, action, **fields), using=using, robust=True)
 
 
 def audited(admin_class: type) -> type:
