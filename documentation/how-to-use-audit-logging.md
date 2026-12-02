@@ -122,6 +122,15 @@ outcome from it. It captures objects retrieved through object permission
 checks. Set `self.audit_target` in a custom action or after creation when
 the view needs to supply the affected object.
 
+On a plain DRF `APIView`, put `AuditViewMixin` before `APIView` and declare
+`audit_methods = {"post": "document.publish"}` using lowercase HTTP methods.
+Only implemented, declared methods are audited, including requests rejected
+before the handler runs.
+
+Response error text is excluded by default. Override `get_audit_fields()` to
+record a known safe diagnostic code. Set `audit_include_error_message = True`
+only when the view's error texts are safe to log.
+
 An audited DRF view or action can skip its audit event for the current request
 by setting `self.audit_skip = True`. To keep denied requests in the audit log,
 set the flag only after the relevant permission checks pass.
@@ -153,8 +162,8 @@ Pass `request=request` when you have a DRF request and want the authenticator
 included. Outside a request, the default actor is the system.
 
 Use stable action names and allow-list details. Registered values, custom
-details, and DRF error messages can appear verbatim in the output, so keep
-credentials, signed URLs, and file or transcript contents out of these fields.
+details, and enabled DRF error messages can appear verbatim in the output.
+Keep credentials, signed URLs, and sensitive content out of these fields.
 
 ## Verify the setup
 

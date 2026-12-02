@@ -72,6 +72,9 @@ class AuditViewMixin:
 
     ``audit_actions`` maps the CRUD actions only. An extra action is audited
     by passing ``audit_action`` to its ``@action`` decorator.
+    For a plain APIView, ``audit_methods`` maps lowercase HTTP methods to actions.
+    Set ``audit_include_error_message`` only for views whose error responses are
+    safe to record.
 
     While handling a request, a view may *assign* ``audit_target``,
     ``audit_user_target``, ``audit_actor`` and ``audit_details``;
@@ -85,6 +88,8 @@ class AuditViewMixin:
     """
 
     audit_actions: Mapping[str, Action | str] = {}
+    audit_methods: Mapping[str, Action | str] = {}
+    audit_include_error_message = False
     # Only declared so the router may pass the ``@action`` keyword arguments
     # to ``as_view``; the action is read from the handler of the request.
     audit_action: Action | str | None = None
@@ -116,7 +121,8 @@ class AuditViewMixin:
     def finalize_response(self, request, response, *args, **kwargs):
         """Audit the response once DRF has built it."""
         response = super().finalize_response(request, response, *args, **kwargs)
-        self.emit_audit_event(request, response.status_code, error_message(response))
+        error = error_message(response) if self.audit_include_error_message else None
+        self.emit_audit_event(request, response.status_code, error)
         return response
 
     def handle_exception(self, exc):
@@ -138,7 +144,13 @@ class AuditViewMixin:
         An extra action is read from its handler, so a request that reaches
         none, as an OPTIONS request or a refused method, audits nothing.
         """
-        name = getattr(self, "action", None)
+        if not hasattr(self, "action"):
+            method = self.request.method.lower()
+            if method in self.http_method_names and callable(getattr(self, method, None)):
+                return self.audit_methods.get(method)
+            return None
+
+        name = self.action
         if name in ACTION_TYPES:
             return self.audit_actions.get(name)
         handler = getattr(self, name, None) if name else None
