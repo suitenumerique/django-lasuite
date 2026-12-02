@@ -165,6 +165,21 @@ Use stable action names and allow-list details. Registered values, custom
 details, and enabled DRF error messages can appear verbatim in the output.
 Keep credentials, signed URLs, and sensitive content out of these fields.
 
+## Audit management commands
+
+Subclass `lasuite.future.logging.audit.management.AuditedCommand` in a Django
+management command. It emits a `management.command` event when execution
+returns or raises. The event includes `command`, `run_id`, and `dry_run` in
+`lasuite.details`. Add allow-listed counters to `self.audit_details`.
+Command arguments and exception messages are excluded. Parsing failures that
+prevent execution emit no event.
+
+Inside `handle()`, call `self.audit_event()` to record resource outcomes.
+Use `after_commit=True` for events about committed changes, with `using` if
+the operation writes to a database other than the default. Pass
+`self.audit_context` to downstream tasks when they need to correlate their
+events with the command run.
+
 ## Verify the setup
 
 Trigger an audited action and look for its name in `event.action` in the JSON
