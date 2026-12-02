@@ -15,6 +15,7 @@ from rest_framework import (
 )
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory
+from rest_framework.views import APIView
 
 from lasuite.future.logging import audit
 from lasuite.future.logging.audit.testing import find_events
@@ -121,7 +122,7 @@ def test_missing_credentials_are_audited_as_authentication_denial(audit_events):
     assert event["lasuite"]["outcome"] == "denied"
     assert event["lasuite"]["actor"] == {"type": "anonymous"}
     assert event["http"]["response"] == {"status_code": 401}
-    assert event["error"]["message"] == "Authentication credentials were not provided."
+    assert "error" not in event
     assert event["log"]["level"] == "warning"
     assert "details" not in event["lasuite"]
 
@@ -163,9 +164,10 @@ def test_errors_are_audited_from_the_status_code(audit_events, error, status_cod
     assert event["http"]["response"] == {"status_code": status_code}
 
 
-def test_error_message_of_a_view_response(audit_events):
-    """An error response built by the view reports its ``error`` message."""
-    view = ThingViewSet.as_view({"post": "create"})
+@pytest.mark.parametrize("include_message", [False, True])
+def test_error_message_of_a_view_response(audit_events, include_message):
+    """A view opts in explicitly before its error text can be recorded."""
+    view = ThingViewSet.as_view({"post": "create"}, audit_include_error_message=include_message)
 
     response = view(APIRequestFactory().post("/things/"))
 
@@ -176,13 +178,18 @@ def test_error_message_of_a_view_response(audit_events):
     assert event["event"]["type"] == ["creation"]
     assert event["event"]["reason"] == "conflict"
     assert event["lasuite"]["outcome"] == "failure"
-    assert event["error"] == {"message": "Already exists."}
+    if include_message:
+        assert event["error"] == {"message": "Already exists."}
+    else:
+        assert "error" not in event
+        assert "Already exists." not in str(event)
 
 
 def test_error_message_of_an_oauth2_error_response(audit_events):
     """An OAuth 2.0 error reports its description rather than its code."""
     view = ThingViewSet.as_view(
         {"post": "create"},
+        audit_include_error_message=True,
         error_body={"error": "server_error", "error_description": "Already exists."},
     )
 
@@ -193,6 +200,46 @@ def test_error_message_of_an_oauth2_error_response(audit_events):
     [event] = find_events(audit_events, "thing.create")
 
     assert event["error"] == {"message": "Already exists."}
+
+
+class GrantView(audit.AuditViewMixin, APIView):
+    """Audit the POST handler on a plain APIView."""
+
+    authentication_classes = [authentication.BasicAuthentication]
+    permission_classes = []
+    audit_methods = {"post": GRANT, "delete": GRANT}
+    error = None
+
+    def post(self, request):
+        """Return the configured grant outcome."""
+        if self.error is not None:
+            raise self.error
+        return Response({})
+
+    def get(self, request):
+        """Serve the unaudited read."""
+        return Response({})
+
+
+@pytest.mark.parametrize("error", [None, exceptions.NotAuthenticated()])
+def test_apiview_audits_declared_methods(audit_events, error):
+    """Audit the POST, including a request rejected before its handler runs."""
+    view = GrantView.as_view(error=error)
+    response = view(APIRequestFactory().post("/grants/"))
+
+    [event] = find_events(audit_events, GRANT)
+    assert response.status_code == (200 if error is None else 401)
+    assert event["http"]["response"]["status_code"] == response.status_code
+    assert event["lasuite"]["outcome"] == ("success" if error is None else "denied")
+
+
+@pytest.mark.parametrize(("method", "status_code"), [("get", 200), ("options", 200), ("delete", 405)])
+def test_apiview_skips_unlisted_or_unimplemented_methods(audit_events, method, status_code):
+    """A declaration does not implement a missing handler or cover other methods."""
+    response = GrantView.as_view()(getattr(APIRequestFactory(), method)("/grants/"))
+
+    assert response.status_code == status_code
+    assert audit_events == []
 
 
 def test_actions_missing_from_the_map_are_not_audited(audit_events):
