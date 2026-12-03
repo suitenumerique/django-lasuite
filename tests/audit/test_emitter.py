@@ -14,9 +14,11 @@ from lasuite.future.logging.audit.testing import override_registration
 from lasuite.oidc_resource_server.authentication import ResourceServerAuthentication
 
 
-def test_audit_log_emits_json(settings):
+def test_audit_log_emits_json(settings, monkeypatch):
     """The configured handler writes a single ECS document per event."""
     settings.AUDIT_LOG_DATA_STREAM_NAMESPACE = "test"
+    settings.AUDIT_LOG_SERVICE_NODE_ROLES = ["web", "worker"]
+    monkeypatch.setenv("AUDIT_LOG_SERVICE_NODE_ROLES", "management")
     stream = StringIO()
     handler = logging.StreamHandler(stream)
     handler.setFormatter(audit.AuditJsonFormatter())
@@ -34,10 +36,21 @@ def test_audit_log_emits_json(settings):
     event = json.loads(line)
     assert event["event"]["action"] == "group.update"
     assert event["service"]["name"] == "test-project"
+    assert event["service"]["node"]["roles"] == ["web", "worker"]
     assert event["data_stream"] == {"type": "logs", "dataset": "test_project.audit", "namespace": "test"}
     assert event["entity"]["target"] == {"id": "42", "sub_type": "group", "name": "Editors"}
     assert event["lasuite"]["actor"] == {"type": "system"}
     assert event["lasuite"]["details"] == {"changed": {"from": None, "to": {}}}
+
+
+def test_unconfigured_service_node_roles_are_omitted(audit_events, monkeypatch):
+    """Emit the node name without a roles field when no roles are configured."""
+    monkeypatch.delenv("AUDIT_LOG_SERVICE_NODE_ROLES", raising=False)
+    audit.log("group.update")
+
+    [event] = audit_events
+    assert "name" in event["service"]["node"]
+    assert "roles" not in event["service"]["node"]
 
 
 def test_override_registration_restores_invalid_override(audit_events):

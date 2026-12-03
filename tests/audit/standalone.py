@@ -14,6 +14,7 @@ def main():
     for dependency in ("django", "rest_framework", "dockerflow"):
         assert find_spec(dependency) is None
     os.environ["AUDIT_LOG_SERVICE_NAME"] = "test-api"
+    os.environ["AUDIT_LOG_SERVICE_NODE_ROLES"] = " web, worker, "
 
     stream = StringIO()
     handler = logging.StreamHandler(stream)
@@ -41,6 +42,7 @@ def main():
     event, event_with_personal_data = map(json.loads, stream.getvalue().splitlines())
     assert event["event"]["action"] == "document.read"
     assert event["service"]["name"] == "test-api"
+    assert event["service"]["node"]["roles"] == ["web", "worker"]
     assert event["http"]["request"]["method"] == "GET"
     assert event["user"] == {"id": "123", "domain": "example.org", "target": {"id": "456", "domain": "example.org"}}
     assert event["lasuite"]["actor"] == {"type": "user"}
