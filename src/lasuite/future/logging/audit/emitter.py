@@ -19,6 +19,7 @@ from .ecs import (
     check_classification,
     is_expected,
     service_name,
+    service_node_roles,
     stream_fields,
 )
 from .enums import ActorType, EventCategory, EventType, Outcome, Reason
@@ -142,7 +143,7 @@ def build_document(  # noqa: PLR0913  # pylint: disable=too-many-arguments,too-m
                 "name": service_name(),
                 "environment": get_setting("ENVIRONMENT", environ.get("ENVIRONMENT")),
                 "version": service_version(),
-                "node": {"name": service_node_name()},
+                "node": {"name": service_node_name(), "roles": service_node_roles()},
                 "origin": {"name": actor_fields["service"]},
                 "target": {"name": target_service},
             },

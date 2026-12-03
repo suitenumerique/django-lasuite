@@ -22,7 +22,8 @@ requires no database migrations of its own.
 Give the service a name and merge these entries into your logging settings.
 
 ```python
-AUDIT_LOG_SERVICE_NAME = "dictaphone"
+AUDIT_LOG_SERVICE_NAME = "dictaphone-backend"
+AUDIT_LOG_SERVICE_NODE_ROLES = ["web"]  # Optional. Celery could use ["worker"].
 AUDIT_LOG_DATA_STREAM_NAMESPACE = "default"  # Optional. Use a value without hyphens.
 
 LOGGING = {
@@ -47,6 +48,13 @@ LOGGING = {
     },
 }
 ```
+
+Set `AUDIT_LOG_SERVICE_NODE_ROLES` per process to filter audit events by
+`service.node.roles` while keeping the same service name and dataset. Django
+accepts a list of role strings or a comma-separated string. If the Django
+setting is absent, use the comma-separated environment variable
+`AUDIT_LOG_SERVICE_NODE_ROLES=web,worker`. Surrounding whitespace and empty
+entries are ignored. Events omit the field when the role list is empty.
 
 The middleware generates a request ID and adds an `X-Request-ID` response
 header when the response has no such header. Set
@@ -176,7 +184,9 @@ documents inside a `with` block.
 Install `django-lasuite` for standalone logging. The base package installs
 Django, and the standalone logger runs without Django settings. Set
 `AUDIT_LOG_SERVICE_NAME` in the environment and apply the logging dictionary
-above with `logging.config.dictConfig(LOGGING)`. Use `RequestContext` to pass
+above with `logging.config.dictConfig(LOGGING)`. Use the optional
+`AUDIT_LOG_SERVICE_NODE_ROLES` environment variable to label the emitting
+process. Use `RequestContext` to pass
 HTTP metadata from your framework. For example, in a FastAPI handler:
 
 ```python

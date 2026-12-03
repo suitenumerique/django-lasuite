@@ -4,6 +4,7 @@ What the Elastic Common Schema says about audit events.
 Reference:
 - https://github.com/elastic/ecs/blob/v9.5.0/schemas/event.yml
 - https://github.com/elastic/ecs/blob/v9.5.0/schemas/entity.yml
+- https://github.com/elastic/ecs/blob/v9.5.0/schemas/service.yml
 """
 
 from collections.abc import Iterable
@@ -109,6 +110,14 @@ def check_classification(categories: Iterable[EventCategory | str], types: Itera
 def service_name() -> str:
     """Return the configured audit service name."""
     return get_setting("AUDIT_LOG_SERVICE_NAME", environ.get("AUDIT_LOG_SERVICE_NAME", "lasuite"))
+
+
+def service_node_roles() -> list[str] | None:
+    """Read roles from Django settings or the environment and omit empty values."""
+    configured = get_setting("AUDIT_LOG_SERVICE_NODE_ROLES", environ.get("AUDIT_LOG_SERVICE_NODE_ROLES"))
+    if isinstance(configured, str):
+        configured = configured.split(",")
+    return [role for role in map(str.strip, configured or ()) if role] or None
 
 
 def dataset() -> str:
