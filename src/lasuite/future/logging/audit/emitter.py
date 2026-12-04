@@ -85,6 +85,7 @@ def build_document(  # noqa: PLR0913  # pylint: disable=too-many-arguments,too-m
     client_id: str | None = None,
     target_service: str | None = None,
     status_code: int | None = None,
+    duration: int | None = None,
     error: Any = None,
     error_type: str | None = None,
     message: str | None = None,
@@ -108,7 +109,9 @@ def build_document(  # noqa: PLR0913  # pylint: disable=too-many-arguments,too-m
     ``user.target`` with its OIDC sub in ``lasuite.user_target.sub``. It defaults
     to the target if it is a user or the account registered for its model.
     ``target_service`` names the peer service the backend called, reported as
-    ``service.target.name``. Any other keyword
+    ``service.target.name``. ``duration`` is elapsed time in nanoseconds.
+    It defaults to elapsed request time when request timing is available.
+    Any other keyword
     argument lands under ``lasuite.details``, unless ``None`` or an empty
     mapping. The value of a detail is data and is kept whole: a ``None`` or an
     empty mapping inside it, as in the ``from`` and ``to`` of a change, stays.
@@ -117,6 +120,8 @@ def build_document(  # noqa: PLR0913  # pylint: disable=too-many-arguments,too-m
         context = request_context()
     else:
         context = request if isinstance(request, RequestContext) else RequestContext.from_request(request)
+    if duration is None:
+        duration = context.elapsed_ns()
     outcome = Outcome(outcome)
     reason = Reason(reason) if reason is not None else None
     if isinstance(action, Action):
@@ -147,7 +152,7 @@ def build_document(  # noqa: PLR0913  # pylint: disable=too-many-arguments,too-m
                 "origin": {"name": actor_fields["service"]},
                 "target": {"name": target_service},
             },
-            "event": _event_fields(action, outcome, reason, category, types) | stream["event"],
+            "event": _event_fields(action, outcome, reason, category, types) | stream["event"] | {"duration": duration},
             "client": {"ip": context.client_ip},
             "source": {"ip": context.client_ip},
             "http": {

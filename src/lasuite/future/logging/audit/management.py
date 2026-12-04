@@ -1,6 +1,7 @@
 """Opt-in audit logging for Django management commands."""
 
 import logging
+from time import monotonic_ns
 from uuid import uuid4
 
 from django.core.management.base import BaseCommand
@@ -28,6 +29,7 @@ class AuditedCommand(BaseCommand):
         self.audit_run_id = str(uuid4())
         self.audit_details = {"dry_run": options.get("dry_run", False)}
         error_type = None
+        started_at_ns = monotonic_ns()
         try:
             return super().execute(*args, **options)
         except SystemExit as error:
@@ -39,7 +41,8 @@ class AuditedCommand(BaseCommand):
             error_type = exception_type(error)
             raise
         finally:
-            self.audit_event("management.command", error_type=error_type, **self.audit_details)
+            fields = self.audit_details | {"duration": monotonic_ns() - started_at_ns}
+            self.audit_event("management.command", error_type=error_type, **fields)
 
     @property
     def audit_context(self):

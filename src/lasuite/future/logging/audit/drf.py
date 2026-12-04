@@ -23,6 +23,7 @@ import copy
 import logging
 from collections.abc import Mapping
 from http import HTTPStatus
+from time import monotonic_ns
 from typing import Any
 
 from .actions import Action
@@ -98,6 +99,7 @@ class AuditViewMixin:
     audit_actor: Any = FROM_REQUEST
     audit_details: Mapping[str, Any] | None = None
     audit_skip = False
+    _audit_started_at_ns: int | None = None
 
     def __init_subclass__(cls, **kwargs):
         """Refuse extra actions in ``audit_actions``, keyed by a method name."""
@@ -107,6 +109,14 @@ class AuditViewMixin:
                 f"{cls.__qualname__}.audit_actions only maps CRUD actions: "
                 f"audit {', '.join(extra)} with @action(audit_action=...)"
             )
+
+    def dispatch(self, request, *args, **kwargs):
+        """Start timing before DRF initializes and authorizes the request."""
+        self._audit_started_at_ns = monotonic_ns()
+        try:
+            return super().dispatch(request, *args, **kwargs)
+        finally:
+            self._audit_started_at_ns = None
 
     def check_object_permissions(self, request, obj):
         """Remember the object as the target."""
@@ -165,9 +175,11 @@ class AuditViewMixin:
         try:
             if self.audit_skip:
                 return
+            duration = None if self._audit_started_at_ns is None else monotonic_ns() - self._audit_started_at_ns
             action = self.get_audit_action()
             if action is not None:
                 fields = self.get_audit_fields(status_code, error)
+                fields.setdefault("duration", duration)
                 log(action, request=request, error_type=error_type, **fields)
         except Exception:  # pylint: disable=broad-exception-caught
             _logger.exception("Audit event of %s could not be emitted", request.path)

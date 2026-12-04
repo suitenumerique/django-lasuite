@@ -36,6 +36,7 @@ from .actions import Action
 from .emitter import log
 from .enums import EventCategory, EventType, Outcome, Reason
 from .registry import model_options
+from .request import request_context
 from .utils import exception_type, render_value
 
 ADMIN_ACCESS_ACTION = Action("admin.access", category=EventCategory.WEB, types=(EventType.ACCESS,))
@@ -319,18 +320,22 @@ class AuditedModelAdminMixin:
         )
 
 
-def _log_admin_write(action, *, using, error, **fields):
+def _log_admin_write(action, *, request, using, error, **fields):
     """Wait for successful writes to commit and keep raw exceptions out of the log."""
     if error is not None:
         log(
             action,
+            request=request,
             outcome=Outcome.FAILURE,
             reason=Reason.INTERNAL_ERROR,
             error_type=exception_type(error),
             **fields,
         )
         return
-    transaction.on_commit(partial(log, action, **fields), using=using, robust=True)
+    context = request_context()
+    if context.request is request:
+        fields.setdefault("duration", context.elapsed_ns())
+    transaction.on_commit(partial(log, action, request=request, **fields), using=using, robust=True)
 
 
 def audited(admin_class: type) -> type:

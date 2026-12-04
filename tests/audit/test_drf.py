@@ -97,6 +97,7 @@ def test_success_is_audited_with_the_view_details(audit_events):
     assert event["event"]["category"] == ["api"]
     assert event["event"]["type"] == ["access"]
     assert event["event"]["outcome"] == "success"
+    assert event["event"]["duration"] >= 0
     assert event["lasuite"]["details"] == {"total": 3}
     assert event["client"] == {"ip": "1.2.3.4"}
     assert event["url"] == {"path": "/things/"}
@@ -119,6 +120,7 @@ def test_missing_credentials_are_audited_as_authentication_denial(audit_events):
     assert event["event"]["category"] == ["api", "authentication"]
     assert event["event"]["type"] == ["access", "denied"]
     assert event["event"]["reason"] == "authentication_failed"
+    assert event["event"]["duration"] >= 0
     assert event["lasuite"]["outcome"] == "denied"
     assert event["lasuite"]["actor"] == {"type": "anonymous"}
     assert event["http"]["response"] == {"status_code": 401}
@@ -263,6 +265,7 @@ def test_unhandled_exception_is_audited_as_internal_error(audit_events):
 
     assert event["event"]["type"] == ["access"]
     assert event["event"]["reason"] == "internal_error"
+    assert event["event"]["duration"] >= 0
     assert event["lasuite"]["outcome"] == "failure"
     assert event["http"]["response"] == {"status_code": 500}
     assert event["error"] == {"type": "builtins.RuntimeError"}

@@ -153,6 +153,14 @@ During a request, the middleware supplies the request context automatically.
 Pass `request=request` when you have a DRF request and want the authenticator
 included. Outside a request, the default actor is the system.
 
+`event.duration` is an integer in nanoseconds. DRF measures from dispatch
+through response finalization or an unhandled exception. Management command
+summaries measure command execution. With `AuditLogMiddleware`, other
+request events measure elapsed time from middleware entry to the audit event.
+Successful admin writes capture their duration before waiting for commit.
+Pass `duration=` to `audit.log()` or `self.audit_event()` when you have measured
+an operation separately. Events without a timing source omit the field.
+
 Use stable action names and allow-list details. Registered values, custom
 details, and enabled DRF error messages can appear verbatim in the output.
 Keep credentials, signed URLs, and sensitive content out of these fields.

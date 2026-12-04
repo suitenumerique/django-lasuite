@@ -43,6 +43,8 @@ def test_command_summary_preserves_output_and_uses_a_fresh_run_id(audit_events):
     assert call_command(command, dry_run=True, secret="private argument", stdout=stdout) == "done"
     call_command(command, stdout=stdout)
     first, second = find_events(audit_events, "management.command")
+    assert first["event"]["duration"] >= 0
+    assert second["event"]["duration"] >= 0
     first_details, second_details = (event["lasuite"]["details"] for event in (first, second))
     assert first_details["dry_run"] is True
     assert first_details["processed"] == 0
@@ -61,6 +63,7 @@ def test_command_failure_excludes_arguments_and_error_text(audit_events):
 
     [event] = find_events(audit_events, "management.command")
     assert event["event"]["outcome"] == "failure"
+    assert event["event"]["duration"] >= 0
     assert event["error"] == {"type": "django.core.management.base.CommandError"}
     assert event["lasuite"]["details"]["processed"] == 1
     assert "private argument" not in str(event)
@@ -100,6 +103,7 @@ def test_resource_events_wait_for_commit_and_keep_the_original_run_id(audit_even
 
     first, _second = find_events(audit_events, "management.command")
     [resource] = find_events(audit_events, "example.resource.update")
+    assert "duration" not in resource["event"]
     assert resource["lasuite"]["details"]["run_id"] == first["lasuite"]["details"]["run_id"]
     assert resource["entity"]["target"]["id"] == "resource-1"
 
