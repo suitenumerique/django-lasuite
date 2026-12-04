@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory
 
 from lasuite.future.logging import audit
+from lasuite.future.logging.audit.request import AuditLogMiddleware
 from lasuite.future.logging.audit.testing import find_events
 from tests.factories import UserFactory
 
@@ -38,17 +39,22 @@ def test_login_is_audited(audit_events, client):
     assert event["lasuite"]["details"]["auth_backend"].endswith("ModelBackend")
 
 
-def test_login_through_oidc_backend_is_named_oidc(audit_events):
+def test_login_through_oidc_backend_is_named_oidc(audit_events, isolated_request_id):
     """The OIDC backend is reported as the ``oidc`` auth method."""
     user = UserFactory()
     user.backend = "lasuite.oidc_login.backends.OIDCAuthenticationBackend"
     request = _request_with_session()
 
-    login(request, user)
+    def view(request):
+        login(request, user)
+        return HttpResponse()
+
+    AuditLogMiddleware(view)(request)
 
     [event] = find_events(audit_events, "user.login")
 
     assert event["lasuite"]["auth"] == {"method": "oidc"}
+    assert event["event"]["duration"] >= 0
     assert event["client"] == {"ip": "1.2.3.4"}
     assert event["lasuite"]["details"]["auth_backend"] == user.backend
 

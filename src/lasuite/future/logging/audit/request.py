@@ -2,7 +2,8 @@
 
 import uuid
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from time import monotonic_ns
 from typing import Any
 
 from ._django import get_setting
@@ -54,11 +55,21 @@ class RequestContext:
     path: str | None = None
     client_ip: str | None = None
     user_agent: str | None = None
+    started_at_ns: int | None = None
+
+    def elapsed_ns(self) -> int | None:
+        """Return elapsed request time if a start time was captured."""
+        if self.started_at_ns is None:
+            return None
+        return monotonic_ns() - self.started_at_ns
 
     @classmethod
     def from_request(cls, request) -> "RequestContext":
         """Read the context of ``request``, its user agent cut where ECS stops."""
         meta = getattr(request, "META", None) or {}
+        context = _request_context.get()
+        # DRF wraps the original Django request.
+        original_request = getattr(request, "_request", request)
         return cls(
             request=request,
             request_id=current_request_id(),
@@ -66,6 +77,7 @@ class RequestContext:
             path=getattr(request, "path", None) or None,
             client_ip=resolve_client_ip(request),
             user_agent=meta.get("HTTP_USER_AGENT", "")[:USER_AGENT_MAX_LENGTH] or None,
+            started_at_ns=context.started_at_ns if context and context.request is original_request else None,
         )
 
 
@@ -112,12 +124,13 @@ class AuditLogMiddleware:
 
     def __call__(self, request):
         """Attach an audit context while serving the request."""
+        started_at_ns = monotonic_ns()
         request_id = current_request_id() if get_setting("REQUEST_ID_TRUST_HEADER", False) else None
         if not request_id:
             request_id = str(uuid.uuid4())
         request_id_context.set(request_id)
 
-        token = set_request_context(RequestContext.from_request(request))
+        token = set_request_context(replace(RequestContext.from_request(request), started_at_ns=started_at_ns))
         try:
             response = self.get_response(request)
         finally:

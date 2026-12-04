@@ -5,14 +5,18 @@ from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
 from django.db import transaction
+from django.http import HttpResponse
 from django.test import RequestFactory
 
 from lasuite.future.logging.audit.admin import AuditedAdminSite, AuditedModelAdminMixin
+from lasuite.future.logging.audit.request import AuditLogMiddleware
 from tests.factories import UserFactory
 
 
 @pytest.mark.django_db
-def test_admin_group_creation_and_deletion(audit_events, django_capture_on_commit_callbacks):
+def test_admin_group_creation_and_deletion(
+    audit_events, django_capture_on_commit_callbacks, isolated_request_id, monkeypatch
+):
     """The default site audits writes and preserves the target across deletion."""
     assert isinstance(admin.site, AuditedAdminSite)
     model_admin = admin.site.get_model_admin(Group)
@@ -20,17 +24,25 @@ def test_admin_group_creation_and_deletion(audit_events, django_capture_on_commi
     request.user = UserFactory()
     group = Group.objects.create(name="Editors")
     group_id = str(group.pk)
+    ticks = iter((100, 125, 150))
+    monkeypatch.setattr("lasuite.future.logging.audit.request.monotonic_ns", lambda: next(ticks))
 
-    with django_capture_on_commit_callbacks(execute=True):
+    def view(request):
         model_admin.log_addition(request, group, "Added")
         model_admin.log_deletions(request, [group])
         model_admin.delete_model(request, group)
+        return HttpResponse()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        AuditLogMiddleware(view)(request)
         assert audit_events == []
 
     added, deleted = audit_events
     assert added["event"]["action"] == "admin.group.create"
     assert added["event"]["category"] == ["iam"]
+    assert added["event"]["duration"] == 25
     assert deleted["event"]["action"] == "admin.group.delete"
+    assert deleted["event"]["duration"] == 50
     assert deleted["entity"]["target"]["id"] == group_id
     assert not Group.objects.filter(pk=group_id).exists()
     assert LogEntry.objects.filter(object_id=group_id).count() == 2
