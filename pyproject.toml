@@ -69,7 +69,6 @@ configuration = [
 ]
 future-audit = [
     "dockerflow>=2026.3.4",
-    "djangorestframework>=3.15.2",
 ]
 all = [
     "django-lasuite[configuration,drf,future-audit,malware-detection,marketing,oidc-login,oidc-resource-server]",
