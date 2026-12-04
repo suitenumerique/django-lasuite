@@ -95,6 +95,9 @@ event records it in `lasuite.user_target.sub`.
 
 ## Audit operations
 
+If your project does not already install DRF, use
+`pip install 'django-lasuite[future-audit,drf]'` to audit DRF views and actions.
+
 Put `AuditViewMixin` before the DRF base class on your existing viewset.
 For example, a file viewset can declare:
 
