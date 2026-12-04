@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(audit-logs) add structured audit logging for Django authentication, admin
+  writes, DRF views, management commands, and standalone Python services.
+  See the [audit logging guide](documentation/how-to-use-audit-logging.md).
+
 ## [1.2.1] - 2026-11-28
 
 ### Changed
