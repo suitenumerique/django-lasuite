@@ -10,6 +10,7 @@ dependencies as an extra, so you only install what you use:
 | Application                      | Install command                                               |
 |----------------------------------|---------------------------------------------------------------|
 | `lasuite.admin`, `lasuite.tools` | `pip install django-lasuite`                                  |
+| `lasuite.user`                   | `pip install django-lasuite`                                  |
 | `lasuite.configuration`          | `pip install django-lasuite[configuration]`                   |
 | `lasuite.drf`                    | `pip install django-lasuite[drf]`                             |
 | `lasuite.malware_detection`      | `pip install django-lasuite[malware-detection]`               |

@@ -90,7 +90,7 @@ jobs:
       matrix:
         include:
           - extra: ""
-            apps: admin tools
+            apps: admin tools user
           - extra: configuration
             apps: configuration
           - extra: drf

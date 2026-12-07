@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(user) add the `normalize_email` util to match emails in a single form
+
 ### Fixed
 
 - 📝(oidc) fix outdated spec references in resource server docstrings
