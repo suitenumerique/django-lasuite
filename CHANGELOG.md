@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- 📝(oidc) fix outdated spec references in resource server docstrings
+
 ### Fixed
 
 -  ⬆️(dependencies) update django to 5.2.20 and 6.1.4 [SECURITY]

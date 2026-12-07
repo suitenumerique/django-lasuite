@@ -17,7 +17,7 @@ class AuthorizationServerClient:
     This client facilitates communication with the authorization server, including:
     - Fetching token introspection responses.
     - Fetching JSON Web Key Sets (JWKS) for token validation.
-    - Setting appropriate headers for secure communication as recommended by RFC drafts.
+    - Setting appropriate headers for secure communication as specified by RFC 7662 and RFC 9701.
     """
 
     _header_accept = "application/json"
@@ -49,11 +49,11 @@ class AuthorizationServerClient:
         """
         Get HTTP header for the introspection request.
 
-        Notify the authorization server that we expect a signed and encrypted response
-        by setting the appropriate 'Accept' header.
+        Notify the authorization server of the response format we expect by setting
+        the appropriate 'Accept' header: a plain JSON object by default (RFC 7662), or
+        a signed and encrypted JWT in `JWTAuthorizationServerClient`.
 
-        This follows the recommendation from the draft RFC:
-        https://datatracker.ietf.org/doc/html/draft-ietf-oauth-jwt-introspection-response-12.
+        The latter follows RFC 9701: https://www.rfc-editor.org/info/rfc9701.
         """
         return {
             "Content-Type": "application/x-www-form-urlencoded",

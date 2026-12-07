@@ -87,13 +87,15 @@ class ResourceServerBackend:
         This method will submit the access token to the authorization server for
         introspection, to ensure its validity and obtain the associated metadata.
 
-        It follows the specifications outlined in RFC7662 https://www.rfc-editor.org/info/rfc7662,
-        https://datatracker.ietf.org/doc/html/draft-ietf-oauth-jwt-introspection-response-12.
+        It follows the specifications outlined in RFC 7662 (OAuth 2.0 Token Introspection):
+        https://www.rfc-editor.org/info/rfc7662.
 
-        In our eGovernment applications, the standard RFC 7662 doesn't provide sufficient security.
-        Its introspection response is a plain JSON object. Therefore, we use the draft RFC
-        that extends RFC 7662 by returning a signed and encrypted JWT for stronger assurance that
-        the authorization server issued the token introspection response.
+        The introspection response defined by RFC 7662 is a plain JSON object, which is what
+        this backend expects. In our eGovernment applications, this doesn't provide sufficient
+        security: use `JWTResourceServerBackend` instead. It follows RFC 9701
+        https://www.rfc-editor.org/info/rfc9701, which extends RFC 7662 by returning a signed
+        and encrypted JWT, for stronger assurance that the authorization server issued the
+        token introspection response.
         """
         self.token_origin_audience = None  # Reset the token origin audience
 
