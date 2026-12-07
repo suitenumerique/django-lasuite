@@ -10,11 +10,12 @@ and this project adheres to
 
 ### Added
 
-- 📝(oidc) fix outdated spec references in resource server docstrings
+- ✨(user) add the `normalize_email` util to match emails in a single form
 
 ### Fixed
 
--  ⬆️(dependencies) update django to 5.2.20 and 6.1.4 [SECURITY]
+- 📝(oidc) fix outdated spec references in resource server docstrings
+- ⬆️(dependencies) update django to 5.2.20 and 6.1.4 [SECURITY]
 
 ## [1.3.0] - 2026-12-11
 
