@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 📝(oidc) fix outdated spec references in resource server docstrings
+
 ## [1.2.1] - 2026-11-28
 
 ### Changed
