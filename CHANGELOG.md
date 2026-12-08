@@ -12,6 +12,7 @@ and this project adheres to
 
 - ✨(user) add the `normalize_email` util to match emails in a single form
 - ✨(user) add the `sub_validator` validator for the user sub field
+- ✨(user) add the `UserManager` to find a user by its sub or its email
 
 ### Fixed
 
