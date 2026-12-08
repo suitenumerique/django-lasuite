@@ -11,6 +11,7 @@ and this project adheres to
 ### Added
 
 - ✨(user) add the `normalize_email` util to match emails in a single form
+- ✨(user) add the `sub_validator` validator for the user sub field
 
 ### Fixed
 
