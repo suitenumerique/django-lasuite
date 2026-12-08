@@ -3,6 +3,8 @@
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+SUB_MAX_LENGTH = 255
+
 
 def sub_validator(value):
     """
@@ -25,13 +27,10 @@ def sub_validator(value):
     ``ValidationError``. A caller accepting numeric subs has to cast those
     numbers itself, and only those: ``str(None)`` would be a valid sub.
     """
-    msg = _("Enter a valid sub. This value should be printable ASCII only, with 255 characters or less.")
-
-    if not isinstance(value, str) or not value:
-        raise ValidationError(msg)
-
-    if len(value) > 255:  # noqa: PLR2004
-        raise ValidationError(msg)
-
-    if not value.isascii() or not value.isprintable():
-        raise ValidationError(msg)
+    if not (
+        isinstance(value, str) and value and len(value) <= SUB_MAX_LENGTH and value.isascii() and value.isprintable()
+    ):
+        raise ValidationError(
+            _("Enter a valid sub. This value should be printable ASCII only, with 255 characters or less."),
+            code="invalid",
+        )
