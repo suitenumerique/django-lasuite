@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🔒️(oidc) require joserfc>=1.7.6 to fix CVE-2026-119284
+
 ## [1.2.1] - 2026-11-28
 
 ### Changed

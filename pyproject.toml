@@ -40,14 +40,14 @@ drf = [
 ]
 oidc-login = [
     "cryptography>=42.0",
-    "joserfc>=1.4.0", # mozilla-django-oidc<5.0.0
+    "joserfc>=1.7.6", # mozilla-django-oidc<5.0.0
     "mozilla-django-oidc>=4.0.1",
     "PyJWT>=2.9.0", # mozilla-django-oidc>=5.0.0
     "requests>=2.32.3",
 ]
 oidc-resource-server = [
     "djangorestframework>=3.15.2",
-    "joserfc>=1.4.0",
+    "joserfc>=1.7.6",
     "mozilla-django-oidc>=4.0.1",
     "requests>=2.32.3",
 ]
