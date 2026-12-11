@@ -17,6 +17,7 @@ dependencies as an extra, so you only install what you use:
 | `lasuite.oidc_login`             | `pip install django-lasuite[oidc-login]`                      |
 | `lasuite.oidc_resource_server`   | `pip install django-lasuite[oidc-resource-server,oidc-login]` |
 | `lasuite.future.logging.audit`   | `pip install django-lasuite[future-audit]`                    |
+| `lasuite.future.oauth_server`, `lasuite.future.mcp` | `pip install django-lasuite[future-mcp]` |
 
 Extras can be combined (`pip install "django-lasuite[oidc-login,marketing]"`),
 and `django-lasuite[all]` installs every application's dependencies.
