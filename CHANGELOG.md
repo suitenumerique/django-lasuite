@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
 ### Fixed
 
 - 🔒️(oidc) require joserfc>=1.7.6 to fix CVE-2026-119284
@@ -343,7 +345,8 @@ and this project adheres to
 - ✨(oidc) add the authentication backends #2
 - ✨(oidc) add refresh token tools #3
 
-[unreleased]: https://github.com/suitenumerique/django-lasuite/compare/v1.2.1...main
+[unreleased]: https://github.com/suitenumerique/django-lasuite/compare/v1.3.0...main
+[1.3.0]: https://github.com/suitenumerique/django-lasuite/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/suitenumerique/django-lasuite/compare/v1.2.1
 [1.2.0]: https://github.com/suitenumerique/django-lasuite/releases/v1.2.0
 [1.1.0]: https://github.com/suitenumerique/django-lasuite/releases/v1.1.0
