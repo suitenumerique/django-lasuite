@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(mcp) add an MCP server and an authorization server built on
+  django-oauth-toolkit, so that products let AI clients use their tools on the
+  user's behalf, with a consent page where the user chooses what to share.
+  See the [MCP server guide](documentation/how-to-use-mcp-server.md).
+
 ## [1.3.0] - 2026-12-11
 
 ### Fixed
