@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+-  ⬆️(dependencies) update django to 5.2.20 and 6.1.4 [SECURITY]
+
 ## [1.3.0] - 2026-12-11
 
 ### Fixed
