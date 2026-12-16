@@ -26,6 +26,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "lasuite.malware_detection",
     "lasuite.oidc_login",
+    "oauth2_provider",
+    "lasuite.future.oauth_server",
+    "lasuite.future.mcp",
     "test_project.user",
 ]
 
@@ -148,3 +151,27 @@ ADMIN_HEADER_COLOR = "#ffffff"
 
 # Audit logging
 AUDIT_LOG_SERVICE_NAME = "test-project"
+
+#  - OAuth server and MCP modules
+from lasuite.future.oauth_server.conf import oauth2_provider_settings  # noqa: E402
+
+LOGIN_URL = "/login/"
+# DOT's migrations depend on these swappable settings: declare them explicitly.
+OAUTH2_PROVIDER_APPLICATION_MODEL = "oauth2_provider.Application"
+OAUTH2_PROVIDER_ACCESS_TOKEN_MODEL = "oauth2_provider.AccessToken"
+OAUTH2_PROVIDER_REFRESH_TOKEN_MODEL = "oauth2_provider.RefreshToken"
+OAUTH2_PROVIDER_ID_TOKEN_MODEL = "oauth2_provider.IDToken"
+OAUTH2_PROVIDER_GRANT_MODEL = "oauth2_provider.Grant"
+OAUTH2_PROVIDER_DEVICE_GRANT_MODEL = "oauth2_provider.DeviceGrant"
+OAUTH2_PROVIDER = oauth2_provider_settings(
+    issuer="http://testserver",
+    resource="http://testserver/mcp",
+    resource_name="Test project",
+    cimd_allowed_hosts=["client.example"],
+    allow_http_loopback=True,
+)
+OAUTH_SERVER_RESOURCES = ["http://testserver/mcp"]
+OAUTH_SERVER_ALLOWED_REDIRECT_URIS = ["https://client.example/callback", "http://localhost:*"]
+OAUTH_SERVER_CONSENT_HANDLER = "test_project.mcp_consent.FolderConsentHandler"
+MCP_SERVER_NAME = "test-project"
+MCP_SERVER_INSTRUCTIONS = "Start with list_folders."

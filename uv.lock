@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.12'",
@@ -443,9 +443,9 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 dependencies = [
-    { name = "asgiref" },
-    { name = "sqlparse" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "asgiref", marker = "python_full_version < '3.12'" },
+    { name = "sqlparse", marker = "python_full_version < '3.12'" },
+    { name = "tzdata", marker = "python_full_version < '3.12' and sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/02/29/a487a108caa76430c8b616aa90a6d09cf431306112c14093e6f0a7454e17/django-5.2.19.tar.gz", hash = "sha256:ad03d8abc51dbff95ebf34b27123cf0c26a3b62db7ba0cd520783686362533d1", size = 10969285, upload-time = "2026-11-03T15:22:09.468Z" }
 wheels = [
@@ -460,9 +460,9 @@ resolution-markers = [
     "python_full_version >= '3.12'",
 ]
 dependencies = [
-    { name = "asgiref" },
-    { name = "sqlparse" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "asgiref", marker = "python_full_version >= '3.12'" },
+    { name = "sqlparse", marker = "python_full_version >= '3.12'" },
+    { name = "tzdata", marker = "python_full_version >= '3.12' and sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/55/79/49a609ea76ec51404b482932e33f1e6858946b920232c11b11a25bea3032/django-6.1.3.tar.gz", hash = "sha256:b5d2d9e35295065d13b1927b3f19a59bd119f737aa6299def14ccca1ae3c8c0d", size = 11306257, upload-time = "2026-11-03T15:21:26.142Z" }
 wheels = [
@@ -496,6 +496,7 @@ all = [
     { name = "celery" },
     { name = "cryptography" },
     { name = "django-configurations" },
+    { name = "django-oauth-toolkit" },
     { name = "djangorestframework" },
     { name = "dockerflow" },
     { name = "joserfc" },
@@ -513,6 +514,10 @@ drf = [
 ]
 future-audit = [
     { name = "dockerflow" },
+]
+future-mcp = [
+    { name = "django-oauth-toolkit" },
+    { name = "djangorestframework" },
 ]
 malware-detection = [
     { name = "celery" },
@@ -559,8 +564,10 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'oidc-login'", specifier = ">=42.0" },
     { name = "django", specifier = ">=5.2" },
     { name = "django-configurations", marker = "extra == 'configuration'", specifier = ">=2.5.1" },
-    { name = "django-lasuite", extras = ["configuration", "drf", "future-audit", "malware-detection", "marketing", "oidc-login", "oidc-resource-server"], marker = "extra == 'all'" },
+    { name = "django-lasuite", extras = ["configuration", "drf", "future-audit", "future-mcp", "malware-detection", "marketing", "oidc-login", "oidc-resource-server"], marker = "extra == 'all'" },
+    { name = "django-oauth-toolkit", marker = "extra == 'future-mcp'", specifier = ">=3.4.2" },
     { name = "djangorestframework", marker = "extra == 'drf'", specifier = ">=3.15.2" },
+    { name = "djangorestframework", marker = "extra == 'future-mcp'", specifier = ">=3.15.2" },
     { name = "djangorestframework", marker = "extra == 'oidc-resource-server'", specifier = ">=3.15.2" },
     { name = "dockerflow", marker = "extra == 'future-audit'", specifier = ">=2026.3.4" },
     { name = "joserfc", marker = "extra == 'oidc-login'", specifier = ">=1.7.6" },
@@ -576,7 +583,7 @@ requires-dist = [
     { name = "requests", marker = "extra == 'oidc-resource-server'", specifier = ">=2.32.3" },
     { name = "requests-toolbelt", marker = "extra == 'malware-detection'", specifier = ">=1.0.0" },
 ]
-provides-extras = ["drf", "oidc-login", "oidc-resource-server", "malware-detection", "marketing", "configuration", "future-audit", "all"]
+provides-extras = ["drf", "oidc-login", "oidc-resource-server", "malware-detection", "marketing", "configuration", "future-audit", "future-mcp", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -587,6 +594,23 @@ dev = [
     { name = "pytest-django" },
     { name = "responses" },
     { name = "ruff" },
+]
+
+[[package]]
+name = "django-oauth-toolkit"
+version = "3.4.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django", version = "5.2.19", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "django", version = "6.1.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "jwcrypto" },
+    { name = "oauthlib" },
+    { name = "requests" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ea/80/4e142c6261380da27f10f58cf1ffd7d4d7fe3f21e6962315a9f883b15877/django_oauth_toolkit-3.4.2.tar.gz", hash = "sha256:045682946a954d95ac16f6bf9db8830cb4310d0dc70b808493aa7c9e2f496a37", size = 262289, upload-time = "2026-12-03T14:50:32.48Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9b/da/86671d0833781039dc66e709fb57d15a91f4411da977bb4e7b5826fd61d1/django_oauth_toolkit-3.4.2-py3-none-any.whl", hash = "sha256:d0106f46e3c49b25a06048483eb1690665b1b728f0909181693af3fbfdb6e83f", size = 166573, upload-time = "2026-12-03T14:50:31.379Z" },
 ]
 
 [[package]]
@@ -678,6 +702,19 @@ wheels = [
 ]
 
 [[package]]
+name = "jwcrypto"
+version = "1.6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fd/fa/92e27bc1b178bd367c304ea0eb3be4228e1c2f2651ded39ae5d7a2d07957/jwcrypto-1.6.3.tar.gz", hash = "sha256:a1e7c6bfffc40c57e2994271834eed1ba87184b1c211a1c817a28ecc88b0f569", size = 121372, upload-time = "2026-12-02T14:29:57.143Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/da/45/01e38f13323111fd99b52a21b995ea55bfbf14740111ec2ea22ea44cb915/jwcrypto-1.6.3-py3-none-any.whl", hash = "sha256:36c4e1a187a034b7f14172c88970d8c6e0cdbc411eef1adcd6bf289ec2ae7598", size = 126122, upload-time = "2026-12-02T14:29:56.049Z" },
+]
+
+[[package]]
 name = "kombu"
 version = "5.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -705,6 +742,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/04/5e/d5906dc016253d248eabf3608a6bbfd0df75a993a467cf7cf0a0c7f2b18a/mozilla_django_oidc-5.0.2.tar.gz", hash = "sha256:4e953dcd963c036daaa2ac42b5bb6ea89a1c6ea7be0387c2022a59aca2f83043", size = 57360, upload-time = "2025-12-19T16:11:40.685Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a8/a9/c1664acf30ef0031ed06650039de1693bddf4cf7f58e07939e1aa80bffb7/mozilla_django_oidc-5.0.2-py3-none-any.whl", hash = "sha256:965a3533b0e299288cdf38ec2f8b550217c302ffe78ce5bd0b2d2f4bc436878b", size = 25910, upload-time = "2025-12-19T16:11:39.729Z" },
+]
+
+[[package]]
+name = "oauthlib"
+version = "4.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/17/2bb072de0b990303c985f26869fd47bb179024a051f47e7f9d208eb92f8e/oauthlib-4.0.1.tar.gz", hash = "sha256:3d73febdb6faa00f277c81fb04be7b7586fb96fc3b7f0b9c772dada69a25ede7", size = 191219, upload-time = "2026-10-31T09:52:58.008Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/ef/3b8adde1b32a6f540758bff734d3442c621734c83708e5f02b0ba2f43b84/oauthlib-4.0.1-py3-none-any.whl", hash = "sha256:498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61", size = 161934, upload-time = "2026-10-31T09:52:56.206Z" },
 ]
 
 [[package]]
