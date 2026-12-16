@@ -37,7 +37,7 @@ def _results(contacts, *cards):
     contacts.answer("GET", SEARCH_PATH, json_body={"results": list(cards)})
 
 
-def test_contacts_is_asked_for_people_and_groups_with_the_users_token(user, contacts):
+def test_contacts_is_asked_for_people_organizations_and_groups_with_the_users_token(user, contacts):
     """The search sends the query, the limit and the user's token."""
     _results(contacts)
 
@@ -46,7 +46,7 @@ def test_contacts_is_asked_for_people_and_groups_with_the_users_token(user, cont
     request = contacts.calls[0]
     assert str(request.url).startswith(f"{CONTACTS_URL}{SEARCH_PATH}")
     assert request.headers["Authorization"] == f"Bearer {ACCESS_TOKEN}"
-    assert dict(request.url.params) == {"q": "mar", "kind": "individual,group", "limit": "5"}
+    assert dict(request.url.params) == {"q": "mar", "kind": "individual,org,group", "limit": "5"}
 
 
 def test_known_addresses_become_users_and_others_invitations(user, contacts):
@@ -63,6 +63,17 @@ def test_known_addresses_become_users_and_others_invitations(user, contacts):
     assert [(result.kind, result.email, result.name, result.user) for result in results] == [
         ("user", "felix@example.org", "Félix Marchand", felix),
         ("user", "marie@example.org", "Marie Curie", None),
+    ]
+
+
+def test_an_organization_is_suggested(user, contacts):
+    """An organization card gives its address, like a person card."""
+    _results(contacts, card("Mairie de Brigny", "mairie@example.org", kind="org"))
+
+    results = _backend(contacts).search(user, "mairie", limit=5, access_token=ACCESS_TOKEN)
+
+    assert [(result.kind, result.email, result.name) for result in results] == [
+        ("user", "mairie@example.org", "Mairie de Brigny"),
     ]
 
 

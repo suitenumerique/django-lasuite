@@ -148,7 +148,7 @@ class LaSuiteContactsBackend(UserMatchingMixin, BaseContactSearchBackend):
             raise ContactSearchUnavailableError(str(exc)) from exc
 
     def _person(self, card):
-        """Return ``(normalized email, name)`` of an individual card."""
+        """Return ``(normalized email, name)`` of a person or organization card."""
         email = self.normalize_email(preferred_email(card))
         return email, (card.get("name") or {}).get("full") or ""
 
@@ -169,7 +169,7 @@ class LaSuiteContactsBackend(UserMatchingMixin, BaseContactSearchBackend):
 
         Contacts' order (its ranking) is kept across people and groups.
         """
-        data = self._get(SEARCH_PATH, access_token, params={"q": query, "kind": "individual,group", "limit": limit})
+        data = self._get(SEARCH_PATH, access_token, params={"q": query, "kind": "individual,org,group", "limit": limit})
         try:
             cards = [card for card in data["results"] if isinstance(card, dict)]
         except (KeyError, TypeError) as exc:
