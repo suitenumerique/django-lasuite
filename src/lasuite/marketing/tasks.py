@@ -4,9 +4,15 @@ from celery import shared_task
 
 from lasuite.marketing import marketing
 from lasuite.marketing.backends import ContactData
+from lasuite.marketing.exceptions import ContactCreationTransientError
 
 
-@shared_task
+@shared_task(
+    autoretry_for=(ContactCreationTransientError,),
+    max_retries=5,
+    retry_backoff=30,
+    retry_backoff_max=900,
+)
 def create_or_update_contact(
     email: str,
     attributes: dict[str, str] | None = None,

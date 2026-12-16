@@ -1,12 +1,13 @@
 """Test the Brevo marketing backend."""
 
 import pytest
+import requests
 import responses
 from responses import matchers
 
 from lasuite.marketing.backends import ContactData
 from lasuite.marketing.backends.brevo import BrevoBackend
-from lasuite.marketing.exceptions import ContactCreationError
+from lasuite.marketing.exceptions import ContactCreationError, ContactCreationTransientError
 
 
 @responses.activate
@@ -144,3 +145,39 @@ def test_create_contact_api_error():
 
     with pytest.raises(ContactCreationError, match="Failed to create contact in Brevo"):
         brevo_service.create_or_update_contact(valid_contact_data)
+
+
+@responses.activate
+def test_create_contact_api_client_error_is_not_transient():
+    """A client error can not succeed on retry, it should not be flagged as transient."""
+    responses.add(responses.GET, "https://api.brevo.com/v3/contacts/test%40example.com", status=404)
+    responses.add(responses.POST, "https://api.brevo.com/v3/contacts", status=400)
+
+    brevo_service = BrevoBackend(api_key="test-api-key", api_contact_list_ids=[1])
+
+    with pytest.raises(ContactCreationError) as excinfo:
+        brevo_service.create_or_update_contact(ContactData(email="test@example.com"))
+
+    assert not isinstance(excinfo.value, ContactCreationTransientError)
+
+
+@pytest.mark.parametrize(
+    "post_response",
+    [
+        {"status": 500},
+        {"status": 503},
+        {"status": 429},
+        {"body": requests.ConnectionError()},
+        {"body": requests.Timeout()},
+    ],
+)
+@responses.activate
+def test_create_contact_api_transient_error(post_response):
+    """Server errors, rate limiting and network failures should be flagged as transient."""
+    responses.add(responses.GET, "https://api.brevo.com/v3/contacts/test%40example.com", status=404)
+    responses.add(responses.POST, "https://api.brevo.com/v3/contacts", **post_response)
+
+    brevo_service = BrevoBackend(api_key="test-api-key", api_contact_list_ids=[1])
+
+    with pytest.raises(ContactCreationTransientError, match="Failed to create contact in Brevo"):
+        brevo_service.create_or_update_contact(ContactData(email="test@example.com"))

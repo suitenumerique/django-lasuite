@@ -14,6 +14,10 @@ and this project adheres to
 - ✨(user) add the `sub_validator` validator for the user sub field
 - ✨(user) add the `UserManager` to find a user by its sub or its email
 
+### Changed
+
+- 🥅(marketing) retry contact creation on transient errors
+
 ### Fixed
 
 - 📝(oidc) fix outdated spec references in resource server docstrings

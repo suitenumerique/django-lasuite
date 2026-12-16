@@ -11,3 +11,7 @@ class MarketingInvalidBackendError(MarketingError):
 
 class ContactCreationError(MarketingError):
     """Exception raised when the contact creation fails."""
+
+
+class ContactCreationTransientError(ContactCreationError):
+    """Exception raised when the contact creation fails for a temporary reason and can be retried."""

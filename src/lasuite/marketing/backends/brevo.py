@@ -6,11 +6,22 @@ from urllib.parse import quote_plus
 import requests
 
 from lasuite.marketing.backends import ContactData
-from lasuite.marketing.exceptions import ContactCreationError
+from lasuite.marketing.exceptions import ContactCreationError, ContactCreationTransientError
 
 from .base import BaseBackend
 
 logger = logging.getLogger(__name__)
+
+
+RETRYABLE_STATUS_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
+
+
+def _is_transient(err: requests.RequestException) -> bool:
+    """Return True when the request failed for a reason worth retrying."""
+    response = getattr(err, "response", None)
+    if isinstance(err, requests.HTTPError) and response is not None:
+        return response.status_code in RETRYABLE_STATUS_CODES
+    return not isinstance(err, ValueError)
 
 
 class BrevoBackend(BaseBackend):
@@ -42,6 +53,8 @@ class BrevoBackend(BaseBackend):
 
         Raises:
             ContactCreationError: If contact creation fails
+            ContactCreationTransientError: If it fails for a temporary reason
+                (server error, rate limit, network error or timeout)
             ImproperlyConfigured: If required settings are missing
 
         Note:
@@ -89,7 +102,8 @@ class BrevoBackend(BaseBackend):
             )
             response.raise_for_status()
         except requests.RequestException as err:
-            raise ContactCreationError("Failed to create contact in Brevo") from err
+            error_class = ContactCreationTransientError if _is_transient(err) else ContactCreationError
+            raise error_class("Failed to create contact in Brevo") from err
 
         if response.status_code == requests.codes.created:
             return response.json()

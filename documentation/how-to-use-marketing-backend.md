@@ -19,6 +19,7 @@ A backend should inherit from `lasuite.marketing.backends.base.BaseBackend` clas
 - `def create_or_update_contact(self, contact_data: ContactData, timeout: int = None) -> dict:`: It is the method to call to create a new contact in your marketing system.
     - `contact_data` is an instance of the `lasuite.marketing.ContactData` data class.
     - `timeout` is an optional parameter used if you want to force a request timeout.
+    - It should raise `lasuite.marketing.exceptions.ContactCreationError` on failure, or its subclass `ContactCreationTransientError` when the failure is temporary (server error, rate limit, network error or timeout).
 
 ### How to use a backend
 
@@ -36,6 +37,8 @@ settings.LASUITE_MARKETING = {
 ```
 
 Then to use the backend in your code, you have to import the `lasuite.marketing.marketing` and call the `create_or_update_contact` method.
+
+A celery task is also available: `lasuite.marketing.tasks.create_or_update_contact`. It retries up to 5 times, with an exponential backoff, when the backend raises a `ContactCreationTransientError`. Any other error fails the task right away.
 
 ## Existing implementations
 
