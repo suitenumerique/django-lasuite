@@ -16,7 +16,8 @@ and this project adheres to
 
 ### Changed
 
-- ♻️(project) switch HTTP client from requests to httpx2 (except for `mozilla-django-oidc`)
+- ♻️(project) switch HTTP client from requests to httpx2 (except for
+  `mozilla-django-oidc`)
 
 ### Fixed
 
