@@ -14,6 +14,11 @@ and this project adheres to
 - ✨(user) add the `sub_validator` validator for the user sub field
 - ✨(user) add the `UserManager` to find a user by its sub or its email
 
+### Changed
+
+- ♻️(project) switch HTTP client from requests to httpx2 (except for
+  `mozilla-django-oidc`)
+
 ### Fixed
 
 - 📝(oidc) fix outdated spec references in resource server docstrings
