@@ -14,6 +14,10 @@ and this project adheres to
 - ✨(user) add the `sub_validator` validator for the user sub field
 - ✨(user) add the `UserManager` to find a user by its sub or its email
 
+### Changed
+
+- ♻️(project) switch HTTP client from requests to httpx2 (except for `mozilla-django-oidc`)
+
 ### Fixed
 
 - 📝(oidc) fix outdated spec references in resource server docstrings
@@ -52,11 +56,6 @@ and this project adheres to
 
 - 🔧(project) use uv everywhere
 - ✅(tests) use responses to mock all requests calls
-- ♻️(project) switch HTTP client from requests to httpx2. Errors raised by our
-  HTTP calls are now httpx2 exceptions, and custom CA bundles must be set with
-  `SSL_CERT_FILE` or `SSL_CERT_DIR` instead of `REQUESTS_CA_BUNDLE`.
-  Our HTTP calls no longer follow redirects: configure final URLs.
-  `mozilla-django-oidc` still uses requests for its own calls
 
 ### Removed
 
