@@ -516,6 +516,7 @@ all = [
     { name = "mozilla-django-oidc" },
     { name = "pyjwt" },
     { name = "python-icap" },
+    { name = "requests" },
 ]
 configuration = [
     { name = "django-configurations" },
@@ -539,16 +540,16 @@ marketing = [
 ]
 oidc-login = [
     { name = "cryptography" },
-    { name = "httpx2" },
     { name = "joserfc" },
     { name = "mozilla-django-oidc" },
     { name = "pyjwt" },
+    { name = "requests" },
 ]
 oidc-resource-server = [
     { name = "djangorestframework" },
-    { name = "httpx2" },
     { name = "joserfc" },
     { name = "mozilla-django-oidc" },
+    { name = "requests" },
 ]
 
 [package.dev-dependencies]
@@ -577,8 +578,6 @@ requires-dist = [
     { name = "dockerflow", marker = "extra == 'future-audit'", specifier = ">=2026.3.4" },
     { name = "httpx2", marker = "extra == 'malware-detection'", specifier = ">=2.16.2" },
     { name = "httpx2", marker = "extra == 'marketing'", specifier = ">=2.16.2" },
-    { name = "httpx2", marker = "extra == 'oidc-login'", specifier = ">=2.16.2" },
-    { name = "httpx2", marker = "extra == 'oidc-resource-server'", specifier = ">=2.16.2" },
     { name = "joserfc", marker = "extra == 'oidc-login'", specifier = ">=1.7.6" },
     { name = "joserfc", marker = "extra == 'oidc-resource-server'", specifier = ">=1.7.6" },
     { name = "mozilla-django-oidc", marker = "extra == 'oidc-login'", specifier = ">=4.0.1" },
@@ -586,6 +585,8 @@ requires-dist = [
     { name = "pyjwt", marker = "extra == 'malware-detection'", specifier = ">=2.9.0" },
     { name = "pyjwt", marker = "extra == 'oidc-login'", specifier = ">=2.9.0" },
     { name = "python-icap", marker = "extra == 'malware-detection'", specifier = ">=0.1.2" },
+    { name = "requests", marker = "extra == 'oidc-login'", specifier = ">=2.32.3" },
+    { name = "requests", marker = "extra == 'oidc-resource-server'", specifier = ">=2.32.3" },
 ]
 provides-extras = ["drf", "oidc-login", "oidc-resource-server", "malware-detection", "marketing", "configuration", "future-audit", "all"]
 

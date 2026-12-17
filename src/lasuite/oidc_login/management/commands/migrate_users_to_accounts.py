@@ -3,15 +3,13 @@
 import logging
 from collections import Counter
 
-import httpx2
+import requests
 from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
 from mozilla_django_oidc.utils import import_from_settings
-
-from lasuite.oidc_http import oidc_request
 
 logger = logging.getLogger(__name__)
 
@@ -198,8 +196,7 @@ class Command(BaseCommand):
         """Post a batch to accounts, retrying when a concurrent import conflicts."""
         for _ in range(CONFLICT_RETRIES):
             try:
-                response = oidc_request(
-                    "POST",
+                response = requests.post(
                     self.endpoint,
                     json=payload,
                     auth=(
@@ -210,11 +207,11 @@ class Command(BaseCommand):
                     timeout=import_from_settings("OIDC_TIMEOUT", 30),
                     proxies=import_from_settings("OIDC_PROXY", None),
                 )
-            except httpx2.RequestError as error:
+            except requests.RequestException as error:
                 raise CommandError(f"Could not reach accounts: {error}") from error
-            if response.status_code != httpx2.codes.CONFLICT:
+            if response.status_code != requests.codes.conflict:
                 break
-        if not response.is_success:
+        if not response.ok:
             raise CommandError(f"Accounts refused the batch ({response.status_code}): {response.text}")
         return response.json()["results"]
 

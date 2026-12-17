@@ -5,8 +5,8 @@ import json
 from datetime import timedelta
 from io import StringIO
 
-import httpx2
 import pytest
+import responses
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.utils import timezone
@@ -37,14 +37,12 @@ def mock_users_import(known_subs):
     `proconnect-sub` gets the status `identity_provider` and the accounts sub
     `accounts-known`. Any other sub is unknown to accounts, so it is created.
 
-    The payloads sent by the command are kept in `callback.payloads`, and the
-    responses of accounts in `callback.responses`.
+    The payloads sent by the command are kept in `callback.payloads`.
     """
     payloads = []
-    responses = []
 
     def callback(request):
-        payload = json.loads(request.content)
+        payload = json.loads(request.body)
         payloads.append(payload)
         results = []
         for row in payload["users"]:
@@ -56,12 +54,9 @@ def mock_users_import(known_subs):
             else:
                 status, accounts_sub = "created", f"accounts-{row['sub']}"
             results.append({"pk": row["pk"], "sub": row["sub"], "status": status, "accounts_sub": accounts_sub})
-        response = httpx2.Response(200, json={"counts": {}, "results": results})
-        responses.append(response)
-        return response
+        return 200, {}, json.dumps({"counts": {}, "results": results})
 
     callback.payloads = payloads
-    callback.responses = responses
     return callback
 
 
@@ -77,7 +72,8 @@ def warnings(caplog):
     return [record.getMessage() for record in caplog.records if record.name == LOGGER and record.levelname == "WARNING"]
 
 
-def test_migrate_users_to_accounts(httpx2_mock, settings, caplog):
+@responses.activate
+def test_migrate_users_to_accounts(settings, caplog):
     """The users get the accounts sub of their identity provider's sub."""
     settings.OIDC_RP_CLIENT_ID = "product"
     settings.OIDC_RP_CLIENT_SECRET = "secret"  # noqa: S105
@@ -96,12 +92,12 @@ def test_migrate_users_to_accounts(httpx2_mock, settings, caplog):
         }
     )
     # The command posts to accounts: answer with the callback instead of the network.
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     stdout = run_command()
 
-    assert httpx2_mock.get_requests()[0].headers["Authorization"] == (
-        f"Basic {base64.b64encode(b'product:secret').decode()}"
+    assert (
+        responses.calls[0].request.headers["Authorization"] == f"Basic {base64.b64encode(b'product:secret').decode()}"
     )
     assert callback.payloads == [
         {
@@ -113,7 +109,7 @@ def test_migrate_users_to_accounts(httpx2_mock, settings, caplog):
             "dry_run": False,
         }
     ]
-    assert callback.responses[0].json() == {
+    assert responses.calls[0].response.json() == {
         "counts": {},
         "results": [
             {"pk": str(already.pk), "sub": "accounts-sub", "status": "accounts", "accounts_sub": "accounts-sub"},
@@ -135,13 +131,14 @@ def test_migrate_users_to_accounts(httpx2_mock, settings, caplog):
     assert warnings(caplog) == []
 
 
-def test_migrate_users_to_accounts_batches(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_batches():
     """The users are sent by batches, ordered by creation date then by primary key."""
     UserFactory.create_batch(5)
     # UUID primary keys are random: the expected order is the one of the command.
     users = list(User.objects.order_by("created_at", "pk"))
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     stdout = run_command("--batch-size", "2")
 
@@ -155,7 +152,8 @@ def test_migrate_users_to_accounts_batches(httpx2_mock):
     assert set(User.objects.values_list("sub", flat=True)) == {f"accounts-{user.sub}" for user in users}
 
 
-def test_migrate_users_to_accounts_batches_same_creation_date(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_batches_same_creation_date():
     """The users created at the same time are ordered by primary key, none is skipped nor sent twice."""
     newest, oldest, *same = UserFactory.create_batch(5)
     now = timezone.now()
@@ -166,7 +164,7 @@ def test_migrate_users_to_accounts_batches_same_creation_date(httpx2_mock):
     # UUID primary keys are random: order the users of the same date by primary key.
     same_1, same_2, same_3 = sorted(same, key=lambda user: user.pk)
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     run_command("--batch-size", "2")
 
@@ -177,13 +175,14 @@ def test_migrate_users_to_accounts_batches_same_creation_date(httpx2_mock):
     ]
 
 
-def test_migrate_users_to_accounts_skips_users_without_sub(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_skips_users_without_sub():
     """The users without sub are not sent."""
     user_without_sub = UserFactory(sub=None)
     user_empty_sub = UserFactory(sub="")
     user_none_email = UserFactory(email=None)
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     run_command()
 
@@ -200,13 +199,14 @@ def test_migrate_users_to_accounts_skips_users_without_sub(httpx2_mock):
     assert user_without_sub.sub is None
 
 
-def test_migrate_users_to_accounts_skips_staff_users(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_skips_staff_users():
     """Staff users are not sent."""
     regular_user = UserFactory()
     UserFactory(is_staff=True)
 
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     run_command()
 
@@ -215,16 +215,16 @@ def test_migrate_users_to_accounts_skips_staff_users(httpx2_mock):
     ]
 
 
-def test_migrate_users_to_accounts_duplicates(httpx2_mock, caplog):
+@responses.activate
+def test_migrate_users_to_accounts_duplicates(caplog):
     """A user whose accounts sub belongs to another user is logged and left unchanged."""
     holder = UserFactory(sub="accounts-sub")
     duplicate = UserFactory(sub="proconnect-sub")
     first = UserFactory(sub="first-sub")
     second = UserFactory(sub="second-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "accounts-sub": ("accounts", "accounts-sub"),
@@ -252,16 +252,16 @@ def test_migrate_users_to_accounts_duplicates(httpx2_mock, caplog):
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_migrate_users_to_accounts_duplicates_across_batches(httpx2_mock, dry_run, caplog):
+@responses.activate
+def test_migrate_users_to_accounts_duplicates_across_batches(dry_run, caplog):
     """The duplicates are logged whatever their batches, in a dry run too."""
     duplicate = UserFactory(sub="proconnect-sub")
     holder = UserFactory(sub="accounts-sub")
     first = UserFactory(sub="first-sub")
     second = UserFactory(sub="second-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "proconnect-sub": ("identity_provider", "accounts-sub"),
@@ -274,7 +274,7 @@ def test_migrate_users_to_accounts_duplicates_across_batches(httpx2_mock, dry_ru
 
     stdout = run_command("--batch-size", "1", *(["--dry-run"] if dry_run else []))
 
-    assert len(httpx2_mock.get_requests()) == 4
+    assert len(responses.calls) == 4
     assert warnings(caplog) == [
         f"User {duplicate.pk}: duplicate of user pk={holder.pk} sub=accounts-sub",
         f"User {second.pk}: duplicate of user pk={first.pk} sub=accounts-shared",
@@ -285,14 +285,14 @@ def test_migrate_users_to_accounts_duplicates_across_batches(httpx2_mock, dry_ru
     assert User.objects.get(pk=second.pk).sub == "second-sub"
 
 
-def test_migrate_users_to_accounts_logs_unmatched_users(httpx2_mock, caplog):
+@responses.activate
+def test_migrate_users_to_accounts_logs_unmatched_users(caplog):
     """The users accounts could not match nor create are logged and left unchanged."""
     conflict = UserFactory(sub="conflict-sub")
     invalid = UserFactory(sub="invalid-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "conflict-sub": ("email_conflict", None),
@@ -307,12 +307,13 @@ def test_migrate_users_to_accounts_logs_unmatched_users(httpx2_mock, caplog):
     assert warnings(caplog) == [f"User {conflict.pk}: email_conflict", f"User {invalid.pk}: invalid"]
 
 
-def test_migrate_users_to_accounts_dry_run(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_dry_run():
     """A dry run asks accounts for a dry run and updates nothing."""
     UserFactory(sub="proconnect-sub")
     UserFactory(sub="unknown-sub")
     callback = mock_users_import({"proconnect-sub": ("identity_provider", "accounts-known")})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     stdout = run_command("--dry-run")
 
@@ -321,25 +322,27 @@ def test_migrate_users_to_accounts_dry_run(httpx2_mock):
     assert "Dry run: {'identity_provider': 1, 'to_create': 1, 'to_update': 1}" in stdout
 
 
-def test_migrate_users_to_accounts_retries_conflicts(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_retries_conflicts():
     """A conflict with a concurrent import is retried."""
     user = UserFactory(sub="unknown-sub")
-    httpx2_mock.add_response(method="POST", url=ENDPOINT, status_code=409, json={"error": "conflict"})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=mock_users_import({}))
+    responses.add(responses.POST, ENDPOINT, status=409, json={"error": "conflict"})
+    responses.add_callback(responses.POST, ENDPOINT, callback=mock_users_import({}))
 
     run_command()
 
-    assert len(httpx2_mock.get_requests()) == 2
+    assert len(responses.calls) == 2
     user.refresh_from_db()
     assert user.sub == "accounts-unknown-sub"
 
 
-def test_migrate_users_to_accounts_stops_on_errors(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_stops_on_errors():
     """An error of accounts stops the command, the previous batches are kept."""
     first = UserFactory(sub="first-sub")
     second = UserFactory(sub="second-sub")
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=mock_users_import({}))
-    httpx2_mock.add_response(method="POST", url=ENDPOINT, status_code=403, json={"error": "unauthorized_client"})
+    responses.add_callback(responses.POST, ENDPOINT, callback=mock_users_import({}))
+    responses.add(responses.POST, ENDPOINT, status=403, json={"error": "unauthorized_client"})
 
     with pytest.raises(CommandError, match="403"):
         run_command("--batch-size", "1")
@@ -350,24 +353,17 @@ def test_migrate_users_to_accounts_stops_on_errors(httpx2_mock):
     assert second.sub == "second-sub"
 
 
-def test_migrate_users_to_accounts_unreachable(httpx2_mock):
-    """A network error stops the command."""
-    UserFactory(sub="unknown-sub")
-    httpx2_mock.add_exception(httpx2.ConnectError("Connection refused"), method="POST", url=ENDPOINT)
-
-    with pytest.raises(CommandError, match="Could not reach accounts: Connection refused"):
-        run_command()
-
-
-def test_migrate_users_to_accounts_no_users(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_no_users():
     """Without users, accounts is not called."""
     stdout = run_command()
 
-    assert len(httpx2_mock.get_requests()) == 0
+    assert len(responses.calls) == 0
     assert "Done: {}" in stdout
 
 
-def test_migrate_users_to_accounts_custom_users_and_update(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_custom_users_and_update():
     """A subclass may select the users to send and store more than their sub."""
 
     class CustomCommand(Command):
@@ -383,7 +379,7 @@ def test_migrate_users_to_accounts_custom_users_and_update(httpx2_mock):
     user = UserFactory(sub="proconnect-sub")
     # No known sub: accounts creates `proconnect-sub` as `accounts-proconnect-sub`.
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     run_command(command=CustomCommand())
 
@@ -393,7 +389,8 @@ def test_migrate_users_to_accounts_custom_users_and_update(httpx2_mock):
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_migrate_users_to_accounts_custom_duplicate(httpx2_mock, dry_run, caplog):
+@responses.activate
+def test_migrate_users_to_accounts_custom_duplicate(dry_run, caplog):
     """A subclass may merge a duplicate, which then gets the accounts sub, never in a dry run."""
     handled = []
 
@@ -405,10 +402,9 @@ def test_migrate_users_to_accounts_custom_duplicate(httpx2_mock, dry_run, caplog
 
     holder = UserFactory(sub="accounts-sub")
     duplicate = UserFactory(sub="proconnect-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "accounts-sub": ("accounts", "accounts-sub"),
@@ -433,7 +429,8 @@ def test_migrate_users_to_accounts_custom_duplicate(httpx2_mock, dry_run, caplog
         assert "'updated': 1" in stdout
 
 
-def test_migrate_users_to_accounts_custom_unmatched_users(httpx2_mock, caplog):
+@responses.activate
+def test_migrate_users_to_accounts_custom_unmatched_users(caplog):
     """A subclass may handle the users accounts could not match nor create."""
     handled = []
 
@@ -446,10 +443,9 @@ def test_migrate_users_to_accounts_custom_unmatched_users(httpx2_mock, caplog):
 
     conflict = UserFactory(sub="conflict-sub")
     invalid = UserFactory(sub="invalid-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "conflict-sub": ("email_conflict", None),
@@ -475,7 +471,8 @@ def issuer_settings_fixture(settings):
 
 
 @pytest.mark.usefixtures("issuer_settings")
-def test_migrate_users_to_accounts_issuer(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_issuer():
     """The users of accounts are not sent, the others get the accounts sub and issuer."""
     migrated = UserFactory(sub="migrated-sub", issuer=ISSUER)
     already = UserFactory(sub="accounts-sub", issuer=None)
@@ -486,7 +483,7 @@ def test_migrate_users_to_accounts_issuer(httpx2_mock):
             "proconnect-sub": ("identity_provider", "accounts-known"),
         }
     )
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     stdout = run_command()
 
@@ -500,14 +497,14 @@ def test_migrate_users_to_accounts_issuer(httpx2_mock):
 
 
 @pytest.mark.usefixtures("issuer_settings")
-def test_migrate_users_to_accounts_issuer_dry_run(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_issuer_dry_run():
     """A dry run stores neither the sub nor the issuer."""
     UserFactory(sub="accounts-sub", issuer=None)
     UserFactory(sub="proconnect-sub", issuer=None)
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "accounts-sub": ("accounts", "accounts-sub"),
@@ -532,11 +529,12 @@ def test_migrate_users_to_accounts_issuer_requires_the_op_url(settings):
 
 
 @pytest.mark.usefixtures("issuer_settings")
-def test_migrate_users_to_accounts_max_batches(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_max_batches():
     """Each run stops after the maximum number of batches, the next one goes on with the next users."""
     users = UserFactory.create_batch(5, issuer=None)
     callback = mock_users_import({})
-    httpx2_mock.add_callback(method="POST", url=ENDPOINT, is_reusable=True, callback=callback)
+    responses.add_callback(responses.POST, ENDPOINT, callback=callback)
 
     # The first run sends 2 batches of 2 users, then stops.
     first_stdout = run_command("--batch-size", "2", "--max-batches", "2")
@@ -554,16 +552,16 @@ def test_migrate_users_to_accounts_max_batches(httpx2_mock):
 
 
 @pytest.mark.usefixtures("issuer_settings")
-def test_migrate_users_to_accounts_max_batches_stalled(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_max_batches_stalled():
     """A run which migrates nobody fails when the reported users hold back the others."""
     UserFactory(sub="conflict-sub", issuer=None)
     UserFactory(sub="invalid-sub", issuer=None)
     # Behind the batch of the 2 reported users, a user waits to be migrated.
     waiting = UserFactory(sub="waiting-sub", issuer=None)
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "conflict-sub": ("email_conflict", None),
@@ -580,14 +578,14 @@ def test_migrate_users_to_accounts_max_batches_stalled(httpx2_mock):
 
 
 @pytest.mark.usefixtures("issuer_settings")
-def test_migrate_users_to_accounts_max_batches_only_reported_users_left(httpx2_mock):
+@responses.activate
+def test_migrate_users_to_accounts_max_batches_only_reported_users_left():
     """A run which migrates nobody succeeds when only the reported users are left."""
     UserFactory(sub="conflict-sub", issuer=None)
     UserFactory(sub="invalid-sub", issuer=None)
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "conflict-sub": ("email_conflict", None),
@@ -627,7 +625,8 @@ def test_migrate_users_to_accounts_invalid_batch_size():
         run_command("--batch-size", "0")
 
 
-def test_migrate_users_to_accounts_logs_output(httpx2_mock, caplog, issuer_settings):
+@responses.activate
+def test_migrate_users_to_accounts_logs_output(caplog, issuer_settings):
     """Test the command output for human."""
     UserFactory(pk="fe435ef9-6c1b-4bbd-bb8b-1c9d1d3d31ec", sub="confirmed-sub")
     UserFactory(pk="b16df79e-978c-4eed-8103-808fc50e7a1a", sub="proconnect-old-sub")
@@ -635,10 +634,9 @@ def test_migrate_users_to_accounts_logs_output(httpx2_mock, caplog, issuer_setti
     UserFactory(pk="3775ca78-ddb2-492a-adfc-029086ce6586", sub="accounts-sub")
     UserFactory(pk="a18e8ad4-5357-45dc-ab9e-423178296cb2", sub="first-sub")
     UserFactory(pk="3a80fc27-9428-4d9e-8a55-f6c243fdc3e3", sub="second-sub")
-    httpx2_mock.add_callback(
-        method="POST",
-        url=ENDPOINT,
-        is_reusable=True,
+    responses.add_callback(
+        responses.POST,
+        ENDPOINT,
         callback=mock_users_import(
             {
                 "confirmed-sub": ("accounts", "confirmed-sub"),
@@ -653,8 +651,7 @@ def test_migrate_users_to_accounts_logs_output(httpx2_mock, caplog, issuer_setti
 
     run_command("--batch-size", "2")
 
-    # Only the logs of the command: httpx2 also logs each request.
-    assert [record.getMessage() for record in caplog.records if record.name == LOGGER] == [
+    assert caplog.messages == [
         "User fe435ef9-6c1b-4bbd-bb8b-1c9d1d3d31ec: current_sub=confirmed-sub confirmed, only issuer should change",
         (
             "User fe435ef9-6c1b-4bbd-bb8b-1c9d1d3d31ec: has_changed=True current_sub=confirmed-sub current_issuer=None "

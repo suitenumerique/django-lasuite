@@ -2,19 +2,19 @@
 
 # pylint: disable=W0212
 
-from unittest import mock
-
-import httpx2
 import pytest
+import responses
 from joserfc.errors import MissingKeyTypeError
 from joserfc.jwk import KeySet, RSAKey
+from requests.exceptions import HTTPError
+from responses import matchers
 
 from lasuite.oidc_resource_server.clients import AuthorizationServerClient, JWTAuthorizationServerClient
 
 INTROSPECTION_URL = "https://auth.example.com/api/v2/introspect"
 JWKS_URL = "https://auth.example.com/api/v2/jwks"
-# Explicit values: httpx2 also reads the environment (``SSL_CERT_FILE``,
-# ``HTTPS_PROXY``), which would make assertions flaky.
+# Explicit values: ``requests`` merges defaults with the environment
+# (``REQUESTS_CA_BUNDLE``, ``HTTPS_PROXY``), which would make assertions flaky.
 TEST_PROXY = {"https": "http://proxy.example.com:3128"}
 
 
@@ -95,66 +95,81 @@ def test_jwt_introspection_headers(jwt_authorization_server_client):
     }
 
 
-def test_get_introspection_success(authorization_server_client, httpx2_mock):
+@responses.activate
+def test_get_introspection_success(authorization_server_client):
     """Test 'get_introspection' method with a successful response."""
     authorization_server_client._verify_ssl = False
     authorization_server_client._proxy = TEST_PROXY
-    httpx2_mock.add_response(
-        method="POST",
-        url=INTROSPECTION_URL,
-        text="introspection response",
-        proxy_url=f"{TEST_PROXY['https']}/",
-        match_content=b"client_id=client_id&client_secret=client_secret&token=token",
-        match_headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-        },
+    responses.post(
+        INTROSPECTION_URL,
+        body="introspection response",
+        match=[
+            matchers.urlencoded_params_matcher(
+                {
+                    "client_id": "client_id",
+                    "client_secret": "client_secret",
+                    "token": "token",
+                }
+            ),
+            matchers.header_matcher(
+                {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "application/json",
+                }
+            ),
+        ],
     )
 
-    with mock.patch("lasuite.oidc_http.httpx2.Client", wraps=httpx2.Client) as client_class:
-        result = authorization_server_client.get_introspection("client_id", "client_secret", "token")
+    result = authorization_server_client.get_introspection("client_id", "client_secret", "token")
     assert result == "introspection response"
 
-    assert len(httpx2_mock.get_requests()) == 1
-    assert client_class.call_args.kwargs["verify"] is False
-    assert httpx2_mock.get_requests()[0].extensions["timeout"] == httpx2.Timeout(5).as_dict()
+    assert len(responses.calls) == 1
+    request_kwargs = responses.calls[0].request.req_kwargs
+    assert request_kwargs["verify"] is False
+    assert request_kwargs["timeout"] == 5
+    assert request_kwargs["proxies"]["https"] == TEST_PROXY["https"]
 
 
-def test_get_introspection_error(authorization_server_client, httpx2_mock):
+@responses.activate
+def test_get_introspection_error(authorization_server_client):
     """Test 'get_introspection' method with an HTTPError."""
-    httpx2_mock.add_response(method="POST", url=INTROSPECTION_URL, status_code=500)
+    responses.post(INTROSPECTION_URL, status=500)
 
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(HTTPError):
         authorization_server_client.get_introspection("client_id", "client_secret", "token")
 
 
-def test_get_jwks_success(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_get_jwks_success(jwt_authorization_server_client):
     """Test 'get_jwks' method with a successful response."""
     jwt_authorization_server_client._verify_ssl = False
     jwt_authorization_server_client._proxy = TEST_PROXY
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, json={"jwks": "foo"}, proxy_url=f"{TEST_PROXY['https']}/")
+    responses.get(JWKS_URL, json={"jwks": "foo"})
 
-    with mock.patch("lasuite.oidc_http.httpx2.Client", wraps=httpx2.Client) as client_class:
-        result = jwt_authorization_server_client.get_jwks()
+    result = jwt_authorization_server_client.get_jwks()
     assert result == {"jwks": "foo"}
 
-    assert len(httpx2_mock.get_requests()) == 1
-    assert client_class.call_args.kwargs["verify"] is False
-    assert httpx2_mock.get_requests()[0].extensions["timeout"] == httpx2.Timeout(5).as_dict()
+    assert len(responses.calls) == 1
+    request_kwargs = responses.calls[0].request.req_kwargs
+    assert request_kwargs["verify"] is False
+    assert request_kwargs["timeout"] == 5
+    assert request_kwargs["proxies"]["https"] == TEST_PROXY["https"]
 
 
-def test_get_jwks_error(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_get_jwks_error(jwt_authorization_server_client):
     """Test 'get_jwks' method with an HTTPError."""
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, status_code=500)
+    responses.get(JWKS_URL, status=500)
 
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(HTTPError):
         jwt_authorization_server_client.get_jwks()
 
 
-def test_import_public_keys_valid(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_import_public_keys_valid(jwt_authorization_server_client):
     """Test 'import_public_keys' method with a successful response."""
     mocked_key = RSAKey.generate_key(2048)
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, json={"keys": [mocked_key.as_dict()]})
+    responses.get(JWKS_URL, json={"keys": [mocked_key.as_dict()]})
 
     response = jwt_authorization_server_client.import_public_keys()
 
@@ -162,19 +177,21 @@ def test_import_public_keys_valid(jwt_authorization_server_client, httpx2_mock):
     assert response.as_dict() == KeySet([mocked_key]).as_dict()
 
 
-def test_import_public_keys_http_error(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_import_public_keys_http_error(jwt_authorization_server_client):
     """Test 'import_public_keys' method with an HTTPError."""
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, status_code=500)
+    responses.get(JWKS_URL, status=500)
 
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(HTTPError):
         jwt_authorization_server_client.import_public_keys()
 
 
-def test_import_public_keys_empty_jwks(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_import_public_keys_empty_jwks(jwt_authorization_server_client):
     """Test 'import_public_keys' method with empty keys response."""
     jwks1 = KeySet.generate_key_set("RSA", 2048)
     jwks1_dict = jwks1.as_dict()
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, json=jwks1_dict)
+    responses.get(JWKS_URL, json=jwks1_dict)
 
     response = jwt_authorization_server_client.import_public_keys()
 
@@ -184,9 +201,10 @@ def test_import_public_keys_empty_jwks(jwt_authorization_server_client, httpx2_m
     }
 
 
-def test_import_public_keys_invalid_jwks(jwt_authorization_server_client, httpx2_mock):
+@responses.activate
+def test_import_public_keys_invalid_jwks(jwt_authorization_server_client):
     """Test 'import_public_keys' method with invalid keys response."""
-    httpx2_mock.add_response(method="GET", url=JWKS_URL, json={"keys": [{"foo": "foo"}]})
+    responses.get(JWKS_URL, json={"keys": [{"foo": "foo"}]})
 
     with pytest.raises(MissingKeyTypeError, match="Missing key type"):
         jwt_authorization_server_client.import_public_keys()
