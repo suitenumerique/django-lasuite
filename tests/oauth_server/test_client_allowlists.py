@@ -1,7 +1,9 @@
 """Tests of the allowlists checked every time a client is used, not only at registration."""
 
+import base64
 import json
 from types import SimpleNamespace
+from urllib.parse import quote_plus, urlencode
 
 import pytest
 from django.core.cache import cache
@@ -12,6 +14,7 @@ from oauth2_provider.models import get_application_model, get_grant_model
 from lasuite.future.oauth_server.conf import oauth2_provider_settings
 from lasuite.future.oauth_server.models import Consent
 from tests.oauth_flow import (
+    FORM,
     ISSUER,
     REDIRECT_URI,
     RESOURCE,
@@ -183,3 +186,60 @@ def test_cimd_clients_need_an_exact_host_at_use(logged_client, cimd_document, se
     response = logged_client.get("/oauth/authorize/", authorize_params(SimpleNamespace(client_id=CIMD_CLIENT_ID)))
 
     assert_refused_without_redirect(response)
+
+
+@pytest.fixture(name="fetches")
+def fetches_fixture(monkeypatch):
+    """Record the metadata documents the server tries to fetch; none exists."""
+    calls = []
+
+    def fetch(_self, client_id):
+        calls.append(client_id)
+        raise cimd.CIMDError("404")
+
+    monkeypatch.setattr(cimd.SafeMetadataFetcher, "fetch", fetch)
+    return calls
+
+
+def basic_auth(client_id, secret):
+    """Encode client credentials for HTTP Basic authentication (RFC 6749 section 2.3.1)."""
+    credentials = f"{quote_plus(client_id)}:{quote_plus(secret)}".encode()
+    return f"Basic {base64.b64encode(credentials).decode()}"
+
+
+UNKNOWN_CIMD_CLIENT_ID = "https://client.example/anything/42"
+TOKEN_REQUEST = {"grant_type": "authorization_code", "code": "x", "redirect_uri": REDIRECT_URI}
+
+
+@pytest.mark.parametrize(
+    ("path", "data", "headers"),
+    [
+        ("/oauth/token/", {**TOKEN_REQUEST, "client_id": UNKNOWN_CIMD_CLIENT_ID}, {}),
+        ("/oauth/token/", TOKEN_REQUEST, {"Authorization": basic_auth(UNKNOWN_CIMD_CLIENT_ID, "secret")}),
+        (f"/oauth/token/?client_id={UNKNOWN_CIMD_CLIENT_ID}", TOKEN_REQUEST, {}),
+        ("/oauth/revoke_token/", {"token": "x", "client_id": UNKNOWN_CIMD_CLIENT_ID}, {}),
+    ],
+)
+def test_unknown_cimd_client_is_not_fetched_outside_authorization(client, fetches, path, data, headers):
+    """Anonymous token or revocation requests cannot make the server fetch URLs of the CIMD hosts."""
+    response = client.post(path, urlencode(data), content_type=FORM, headers=headers)
+
+    assert response.status_code == 401
+    assert response.json()["error"] == "invalid_client"
+    assert fetches == []
+
+
+def test_registered_cimd_client_still_refreshes_and_revokes(logged_client, cimd_document):
+    """A CIMD client registered at authorization keeps using the token and revocation endpoints."""
+    client = SimpleNamespace(client_id=CIMD_CLIENT_ID)
+    tokens = full_flow(logged_client, client)
+
+    refreshed = refresh(logged_client, client, tokens["refresh_token"])
+    revoked = logged_client.post(
+        "/oauth/revoke_token/",
+        urlencode({"token": refreshed.json()["refresh_token"], "client_id": CIMD_CLIENT_ID}),
+        content_type=FORM,
+    )
+
+    assert refreshed.status_code == 200
+    assert revoked.status_code == 200

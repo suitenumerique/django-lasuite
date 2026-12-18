@@ -12,5 +12,5 @@ class OAuthServerConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self):
-        """Connect the receiver that revokes the grants of deactivated users."""
-        from . import signals  # noqa: F401, PLC0415
+        """Connect the receiver that revokes the grants of deactivated users, and register the checks."""
+        from . import checks, signals  # noqa: F401, PLC0415

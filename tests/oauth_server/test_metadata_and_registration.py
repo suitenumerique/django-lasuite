@@ -4,6 +4,7 @@ import json
 
 import pytest
 from django.core.cache import cache
+from django.core.checks import run_checks
 from django.core.exceptions import ImproperlyConfigured
 from django.test import Client
 from oauth2_provider.models import get_application_model
@@ -306,3 +307,13 @@ def test_registration_refuses_dot_segments_under_a_path_wildcard(client, setting
 
     assert response.status_code == 401
     assert not get_application_model().objects.exists()
+
+
+@pytest.mark.parametrize(("num_proxies", "warned"), [(None, True), (0, False), (1, False)])
+def test_check_warns_when_client_addresses_may_be_the_proxys(settings, num_proxies, warned):
+    """Without NUM_PROXIES, per-address limits may count every client behind a proxy as one."""
+    settings.REST_FRAMEWORK = {"NUM_PROXIES": num_proxies}
+
+    warnings = [message.id for message in run_checks(tags=["security"])]
+
+    assert ("lasuite_oauth_server.W001" in warnings) is warned

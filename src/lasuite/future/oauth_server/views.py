@@ -6,15 +6,21 @@ own frontend, so this view stores the validated request and sends the user there
 the consent API then hands the request back to DOT.
 """
 
+import base64
+import binascii
 from datetime import timedelta
+from http import HTTPStatus
+from urllib.parse import unquote_plus
 
 from django.conf import settings
 from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
+from oauth2_provider.cimd import is_cimd_client_id
 from oauth2_provider.exceptions import OAuthToolkitError
 from oauth2_provider.models import get_application_model
 from oauth2_provider.oauth2_validators import is_valid_resource_uri
 from oauth2_provider.views.base import BaseAuthorizationView
+from oauth2_provider.views.base import RevokeTokenView as DOTRevokeTokenView
 from oauth2_provider.views.base import TokenView as DOTTokenView
 from oauth2_provider.views.dynamic_client_registration import DynamicClientRegistrationManagementView
 from oauthlib.oauth2.rfc6749.errors import CustomOAuth2Error
@@ -24,6 +30,8 @@ from .models import AuthorizationRequest
 from .permissions import (
     ALLOWED_GRANT_TYPES,
     client_metadata_error,
+    record_client_auth_failure,
+    too_many_client_auth_failures,
 )
 
 STORED_CREDENTIALS = ("client_id", "redirect_uri", "response_type", "state", "code_challenge", "code_challenge_method")
@@ -118,7 +126,65 @@ def _error(status, error, description):
     return response
 
 
-class TokenView(DOTTokenView):
+def _presented_client_ids(request):
+    """Every client_id the request carries, where oauthlib may read one: query, body, Basic header."""
+    client_ids = [*request.GET.getlist("client_id"), *request.POST.getlist("client_id")]
+    auth_type, _, credentials = request.headers.get("Authorization", "").partition(" ")
+    if auth_type == "Basic":
+        try:
+            decoded = base64.b64decode(credentials).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            decoded = ""
+        client_ids.append(unquote_plus(decoded.split(":", 1)[0]))
+    return client_ids
+
+
+def _presents_client_secret(request):
+    """Whether the request carries client credentials DOT would check with a password hash."""
+    has_basic_auth = request.headers.get("Authorization", "").partition(" ")[0] == "Basic"
+    return has_basic_auth or bool(request.GET.getlist("client_secret") or request.POST.getlist("client_secret"))
+
+
+def _unknown_cimd_client(request):
+    """
+    Whether the request names a CIMD client that is not in the database yet.
+
+    For an unknown CIMD client, DOT downloads its metadata document to register
+    it, on these endpoints too and before authenticating anyone: anyone could make
+    the server download any URL of the allowed CIMD hosts, without limit.
+
+    Refused here, unknown clients have a single way in: the authorization
+    endpoint, which requires a signed-in user. A legitimate client always goes
+    through it first, so it is already in the database when it gets here. Known
+    clients pass: DOT reads them from the database, and downloads their document
+    again only once its cache has expired.
+    """
+    cimd_client_ids = [client_id for client_id in _presented_client_ids(request) if is_cimd_client_id(client_id)]
+    return any(
+        not get_application_model().objects.filter(client_id=client_id).exists() for client_id in cimd_client_ids
+    )
+
+
+class ClientEndpointMixin:
+    """Checks of the token and revocation endpoints, where anyone can try client credentials."""
+
+    def post(self, request, *args, **kwargs):
+        """Refuse what DOT must not see, let DOT answer, and count failed client authentications."""
+        # Only requests carrying a secret cost a hash: public clients, such as AI
+        # platforms refreshing for all their users, are never throttled, even when
+        # every request seems to come from one proxy
+        presents_secret = _presents_client_secret(request)
+        if presents_secret and too_many_client_auth_failures(request):
+            return _error(429, "invalid_client", "Too many failed client authentications, retry later.")
+        if _unknown_cimd_client(request):
+            return _error(401, "invalid_client", "Unknown client.")
+        response = super().post(request, *args, **kwargs)
+        if presents_secret and response.status_code == HTTPStatus.UNAUTHORIZED:
+            record_client_auth_failure(request)
+        return response
+
+
+class TokenView(ClientEndpointMixin, DOTTokenView):
     """
     The token endpoint, limited to the authorization code and refresh token grants.
 
@@ -138,3 +204,7 @@ class TokenView(DOTTokenView):
                 400, "unsupported_grant_type", "Only the authorization_code and refresh_token grants are supported."
             )
         return super().post(request, *args, **kwargs)
+
+
+class RevokeTokenView(ClientEndpointMixin, DOTRevokeTokenView):
+    """The revocation endpoint (RFC 7009), with the client checks of the token endpoint."""

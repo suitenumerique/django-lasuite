@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 import pytest
 from django.core.management import call_command
 from django.utils import timezone
+from oauth2_provider import oauth2_validators
 from oauth2_provider.models import (
     get_access_token_model,
     get_application_model,
@@ -205,6 +206,75 @@ def test_token_endpoint_refuses_other_grants_before_dot(client, authenticate_cal
     assert response.status_code == 400
     assert response.json()["error"] == "unsupported_grant_type"
     assert authenticate_calls == []
+
+
+@pytest.fixture(name="secret_checks")
+def secret_checks_fixture(monkeypatch):
+    """Count the client secrets DOT checks with a password hash."""
+    calls = []
+    check_password = oauth2_validators.check_password
+
+    def counting_check_password(*args, **kwargs):
+        calls.append(args[0])
+        return check_password(*args, **kwargs)
+
+    monkeypatch.setattr(oauth2_validators, "check_password", counting_check_password)
+    return calls
+
+
+def wrong_secret(http_client, path="/oauth/token/", **extra):
+    """Present a wrong secret for the confidential client."""
+    data = {"grant_type": "refresh_token", "refresh_token": "x"} if path == "/oauth/token/" else {"token": "x"}
+    return http_client.post(
+        path,
+        urlencode({**data, "client_id": "confidential-client", "client_secret": "wrong"}),
+        content_type=FORM,
+        **extra,
+    )
+
+
+def test_failed_client_authentications_are_limited_per_address(client, settings, secret_checks):
+    """Anyone can make the server hash secrets here: past the limit, an address gets no more hashes."""
+    settings.OAUTH_SERVER_CLIENT_AUTH_FAILURES_PER_HOUR = 2
+    create_confidential_client()
+
+    statuses = [wrong_secret(client).status_code, wrong_secret(client, "/oauth/revoke_token/").status_code]
+    hashes_before_limit = len(secret_checks)
+    limited = [wrong_secret(client), wrong_secret(client, "/oauth/revoke_token/")]
+
+    assert statuses == [401, 401]
+    assert [response.status_code for response in limited] == [429, 429]
+    assert limited[0].json()["error"] == "invalid_client"
+    assert hashes_before_limit > 0
+    assert len(secret_checks) == hashes_before_limit
+
+
+def test_failed_client_authentications_are_counted_per_client_address(client, settings):
+    """Behind proxies (NUM_PROXIES), one address reaching the limit does not block the others."""
+    settings.OAUTH_SERVER_CLIENT_AUTH_FAILURES_PER_HOUR = 1
+    settings.REST_FRAMEWORK = {"NUM_PROXIES": 1}
+    create_confidential_client()
+
+    def from_address(address):
+        return wrong_secret(client, REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR=address).status_code
+
+    assert [from_address("203.0.113.1"), from_address("203.0.113.1"), from_address("203.0.113.2")] == [401, 429, 401]
+
+
+def test_public_clients_are_never_limited(logged_client, settings):
+    """Successes, and requests without secret such as AI platforms' refreshes, never count nor get limited."""
+    settings.OAUTH_SERVER_CLIENT_AUTH_FAILURES_PER_HOUR = 1
+    client = create_public_client()
+    tokens = full_flow(logged_client, client)
+    create_confidential_client()
+    wrong_secret(logged_client)  # the address reaches the limit for clients with a secret
+
+    unknown = token_request(logged_client, {"grant_type": "refresh_token", "client_id": "nobody", "refresh_token": "x"})
+    refreshed = refresh(logged_client, client, tokens["refresh_token"])
+
+    assert unknown.status_code == 401
+    assert refreshed.status_code == 200
+    assert wrong_secret(logged_client).status_code == 429
 
 
 def test_refresh_rotates_and_detects_reuse(logged_client):

@@ -1,6 +1,7 @@
 """Fixtures of the OAuth server tests."""
 
 import pytest
+from django.core.cache import cache
 from test_project import mcp_consent
 
 from tests.factories import UserFactory
@@ -17,6 +18,12 @@ def logged_client_fixture(client, user):
     """Return a Django test client signed in as the user."""
     client.force_login(user)
     return client
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    """Start every test with empty rate limit and failure counters."""
+    cache.clear()
 
 
 @pytest.fixture(autouse=True)

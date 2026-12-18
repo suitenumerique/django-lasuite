@@ -24,6 +24,9 @@ DEFAULTS = {
     # proxies, set REST_FRAMEWORK["NUM_PROXIES"] so that the address is read from
     # X-Forwarded-For: REMOTE_ADDR would be the proxy's, shared by every user.
     "OAUTH_SERVER_REGISTRATIONS_PER_HOUR": 10,
+    # Failed client authentications allowed per client IP address and hour on the
+    # token and revocation endpoints; each one costs a slow hash of a client secret.
+    "OAUTH_SERVER_CLIENT_AUTH_FAILURES_PER_HOUR": 30,
     # Where the authorization endpoint sends a signed-in user to approve the request.
     # "{request_id}" is replaced. A path is resolved against the request's host.
     "OAUTH_SERVER_CONSENT_URL": "/oauth/consent/{request_id}",

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from urllib.parse import unquote, urlsplit
 
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from oauth2_provider.settings import oauth2_settings
 from rest_framework.settings import api_settings
@@ -164,6 +165,9 @@ def client_metadata_error(request):
     return None
 
 
+CLIENT_AUTH_FAILURES_WINDOW = 60 * 60
+
+
 def get_client_address(request):
     """
     Return the address of the client that sent the request, as DRF identifies it.
@@ -176,6 +180,32 @@ def get_client_address(request):
     if api_settings.NUM_PROXIES is None:
         return request.META.get("REMOTE_ADDR", "")
     return BaseThrottle().get_ident(request)
+
+
+def _client_auth_failures_key(request):
+    return f"oauth-server-client-auth-failures:{get_client_address(request)}"
+
+
+def too_many_client_auth_failures(request):
+    """
+    Whether this address failed client authentication too often in the last hour.
+
+    Each failed attempt costs the server a slow password hash of the client secret,
+    on endpoints anyone can call. Only failures count: AI platforms refresh the
+    tokens of all their users from a few addresses, and must never be throttled.
+    """
+    limit = get_setting("OAUTH_SERVER_CLIENT_AUTH_FAILURES_PER_HOUR")
+    return cache.get(_client_auth_failures_key(request), 0) >= limit
+
+
+def record_client_auth_failure(request):
+    """Count a failed client authentication of this address, for an hour from the first one."""
+    key = _client_auth_failures_key(request)
+    cache.add(key, 0, timeout=CLIENT_AUTH_FAILURES_WINDOW)
+    try:
+        cache.incr(key)
+    except ValueError:  # expired between add and incr
+        cache.set(key, 1, timeout=CLIENT_AUTH_FAILURES_WINDOW)
 
 
 class RegistrationRateThrottle(SimpleRateThrottle):
