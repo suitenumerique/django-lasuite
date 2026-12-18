@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "lasuite.oidc_login",
     "oauth2_provider",
     "lasuite.future.oauth_server",
+    "lasuite.future.mcp",
     "test_project.user",
 ]
 
@@ -172,3 +173,5 @@ OAUTH2_PROVIDER = oauth2_provider_settings(
 OAUTH_SERVER_RESOURCES = ["http://testserver/mcp"]
 OAUTH_SERVER_ALLOWED_REDIRECT_URIS = ["https://client.example/callback", "http://localhost:*"]
 OAUTH_SERVER_CONSENT_HANDLER = "test_project.mcp_consent.FolderConsentHandler"
+MCP_SERVER_NAME = "test-project"
+MCP_SERVER_INSTRUCTIONS = "Start with list_folders."
