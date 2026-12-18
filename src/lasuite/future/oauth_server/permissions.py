@@ -97,6 +97,24 @@ def is_redirect_uri_allowed(redirect_uri):
     return any(pattern.matches(uri) for pattern in patterns)
 
 
+def is_client_allowed(application, redirect_uri=None):
+    """
+    Whether the current settings still allow a client, and the redirect URI it uses.
+
+    The allowlist is checked again every time a client is used, not only when it
+    registers: removing an entry from OAUTH_SERVER_ALLOWED_REDIRECT_URIS cuts off
+    the clients that relied on it. Clients created by hand in the admin are trusted
+    as they are.
+    """
+    if application.registration_source != application.RegistrationSource.DCR:
+        return True
+    redirect_uris = application.redirect_uris.split()
+    if not redirect_uris or not all(is_redirect_uri_allowed(uri) for uri in redirect_uris):
+        return False
+    # DOT accepts any port on loopback redirect URIs: the one used must be allowed too
+    return redirect_uri is None or is_redirect_uri_allowed(redirect_uri)
+
+
 # Grants a client may use: a user always signs in and consents. DOT does not enforce
 # OAUTH2_GRANT_TYPES_SUPPORTED, which only fills the server metadata.
 ALLOWED_GRANT_TYPES = {"authorization_code", "refresh_token"}

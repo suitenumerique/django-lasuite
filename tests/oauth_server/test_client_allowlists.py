@@ -1,0 +1,114 @@
+"""Tests of the allowlists checked every time a client is used, not only at registration."""
+
+import json
+
+import pytest
+from django.core.cache import cache
+from oauth2_provider.models import get_application_model, get_grant_model
+
+from lasuite.future.oauth_server.models import Consent
+from tests.oauth_flow import (
+    REDIRECT_URI,
+    approve,
+    authorize_params,
+    consent_url,
+    exchange,
+    full_flow,
+    refresh,
+    start_authorization,
+)
+
+pytestmark = pytest.mark.django_db
+
+OTHER_ALLOWLIST = ["https://other.example/callback"]
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    """Start every test with empty registration counters."""
+    cache.clear()
+
+
+def register_client(http_client, redirect_uri=REDIRECT_URI):
+    """Register a public client dynamically (RFC 7591) and return it."""
+    response = http_client.post(
+        "/oauth/register/",
+        json.dumps({"redirect_uris": [redirect_uri], "token_endpoint_auth_method": "none"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 201, response.content
+    return get_application_model().objects.get(client_id=response.json()["client_id"])
+
+
+def assert_refused_without_redirect(response):
+    """Check the authorization endpoint answered with an error, without sending the user to the client."""
+    assert response.status_code == 400
+    assert "Location" not in response
+    assert "error" in response.json()
+
+
+def test_removing_a_redirect_uri_from_the_allowlist_cuts_off_its_clients(logged_client, settings):
+    """A client registered under a removed entry can neither authorize nor refresh."""
+    client = register_client(logged_client)
+    tokens = full_flow(logged_client, client)
+
+    settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = OTHER_ALLOWLIST
+
+    assert_refused_without_redirect(logged_client.get("/oauth/authorize/", authorize_params(client)))
+    assert refresh(logged_client, client, tokens["refresh_token"]).json()["error"] == "invalid_grant"
+
+
+def test_pending_request_of_a_client_no_longer_allowed_is_not_approved(logged_client, settings):
+    """An allowlist change while the user is on the consent page stops the approval."""
+    client = register_client(logged_client)
+    request_id = start_authorization(logged_client, client)
+
+    settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = OTHER_ALLOWLIST
+    response = logged_client.post(
+        consent_url(request_id), {"decision": "allow", "resources": ["budget"]}, content_type="application/json"
+    )
+
+    assert response.status_code == 400
+    assert not Consent.objects.exists()
+    assert not get_grant_model().objects.exists()
+
+
+def test_code_of_a_client_no_longer_allowed_is_not_exchanged(logged_client, settings):
+    """An allowlist change between approval and code exchange stops the exchange."""
+    client = register_client(logged_client)
+    code = approve(logged_client, start_authorization(logged_client, client))
+
+    settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = OTHER_ALLOWLIST
+
+    assert exchange(logged_client, client, code).json()["error"] == "invalid_grant"
+
+
+def test_loopback_port_must_be_allowed(logged_client, settings):
+    """DOT accepts any port on loopback redirect URIs: the allowlist decides which ones."""
+    settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = ["http://127.0.0.1:8080/callback"]
+    client = register_client(logged_client, "http://127.0.0.1:8080/callback")
+
+    other_port = logged_client.get(
+        "/oauth/authorize/", authorize_params(client, redirect_uri="http://127.0.0.1:9999/callback")
+    )
+    same_port = logged_client.get(
+        "/oauth/authorize/", authorize_params(client, redirect_uri="http://127.0.0.1:8080/callback")
+    )
+
+    assert_refused_without_redirect(other_port)
+    assert same_port.status_code == 302
+    assert "/oauth/consent/" in same_port["Location"]
+
+
+def test_clients_created_by_hand_are_not_held_to_the_allowlist(logged_client, settings):
+    """The allowlist governs anonymous registrations; clients created in the admin are trusted."""
+    client = get_application_model().objects.create(
+        client_id="manual",
+        name="Manual",
+        client_type="public",
+        authorization_grant_type="authorization-code",
+        redirect_uris=REDIRECT_URI,
+    )
+    settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = OTHER_ALLOWLIST
+
+    assert "access_token" in full_flow(logged_client, client)
