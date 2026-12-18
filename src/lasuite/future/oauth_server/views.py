@@ -15,10 +15,14 @@ from oauth2_provider.exceptions import OAuthToolkitError
 from oauth2_provider.models import get_application_model
 from oauth2_provider.oauth2_validators import is_valid_resource_uri
 from oauth2_provider.views.base import BaseAuthorizationView
+from oauth2_provider.views.dynamic_client_registration import DynamicClientRegistrationManagementView
 from oauthlib.oauth2.rfc6749.errors import CustomOAuth2Error
 
 from .conf import get_setting
 from .models import AuthorizationRequest
+from .permissions import (
+    client_metadata_error,
+)
 
 STORED_CREDENTIALS = ("client_id", "redirect_uri", "response_type", "state", "code_challenge", "code_challenge_method")
 
@@ -86,3 +90,20 @@ class AuthorizationView(BaseAuthorizationView):
         if url.startswith("/"):
             url = request.build_absolute_uri(url)
         return HttpResponseRedirect(url)
+
+
+class ClientConfigurationView(DynamicClientRegistrationManagementView):
+    """
+    The client configuration endpoint (RFC 7592), held to the rules of registration.
+
+    DOT checks DCR_REGISTRATION_PERMISSION_CLASSES on registration only: without this
+    check, a client registered with an allowed redirect URI could replace it with any
+    other one, and authorization codes would go there.
+    """
+
+    def put(self, request, *args, **kwargs):
+        """Refuse an update registration would refuse, such as another redirect URI, then let DOT apply it."""
+        error = client_metadata_error(request)
+        if error is not None:
+            return JsonResponse({"error": error[0], "error_description": error[1]}, status=400)
+        return super().put(request, *args, **kwargs)

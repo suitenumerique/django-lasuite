@@ -1,0 +1,170 @@
+"""Who may register a client dynamically (RFC 7591)."""
+
+import json
+import re
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from urllib.parse import unquote, urlsplit
+
+from django.core.exceptions import ImproperlyConfigured
+from rest_framework.settings import api_settings
+from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
+
+from .conf import get_setting
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+ANY_PORT = ":*"
+# Whitespace, control characters and backslashes: browsers and Python do not split
+# such URIs the same way, so the host Python reads may not be the one a browser visits.
+MAX_DECODING_ROUNDS = 3
+UNSAFE_CHARACTERS = re.compile(r"[\s\x00-\x1f\x7f\\]")
+
+
+@dataclass(frozen=True)
+class RedirectUriPattern:
+    """One entry of OAUTH_SERVER_ALLOWED_REDIRECT_URIS, split into the parts compared."""
+
+    scheme: str
+    hostname: str
+    port: int | None  # None: any port, for loopback clients (RFC 8252 section 7.3)
+    path: str  # fnmatch pattern of the path; empty: any path
+    query: str
+
+    @classmethod
+    def parse(cls, pattern):
+        """Split a pattern such as "http://localhost:*" or "https://claude.ai/api/mcp/auth_callback"."""
+        parts = urlsplit(pattern)
+        netloc, any_port = parts.netloc, parts.netloc.endswith(ANY_PORT)
+        if any_port:
+            netloc = netloc.removesuffix(ANY_PORT)
+        authority = urlsplit(f"//{netloc}")
+        if not parts.scheme or not authority.hostname or "@" in netloc:
+            raise ImproperlyConfigured(f"Invalid pattern in OAUTH_SERVER_ALLOWED_REDIRECT_URIS: {pattern!r}")
+        port = None if any_port else authority.port or DEFAULT_PORTS.get(parts.scheme)
+        return cls(parts.scheme, authority.hostname, port, parts.path, parts.query)
+
+    def matches(self, uri):
+        """Whether a redirect URI, already split and checked, matches the pattern."""
+        port = uri.port or DEFAULT_PORTS.get(uri.scheme)
+        return (
+            uri.scheme == self.scheme
+            and uri.hostname == self.hostname
+            and (self.port is None or port == self.port)
+            and (not self.path or fnmatchcase(uri.path, self.path))
+            and uri.query == self.query
+        )
+
+
+def has_dot_segments(path):
+    """
+    Whether a path has "." or ".." segments, even percent-encoded, which move it elsewhere.
+
+    The pattern "https://client.example/oauth/*" matches "/oauth/../evil", which a
+    browser opens as "/evil". The path is decoded until it is stable, to catch
+    "%2e%2e" and "%252e%252e"; ";" starts parameters some servers ignore ("..;").
+    """
+    for _ in range(MAX_DECODING_ROUNDS):
+        decoded = unquote(path)
+        if decoded == path:
+            break
+        path = decoded
+    else:
+        return True  # Still encoded after several rounds: nobody sends that in good faith
+    return any(segment.split(";", 1)[0] in {".", ".."} for segment in path.split("/"))
+
+
+def is_redirect_uri_allowed(redirect_uri):
+    """
+    Whether a redirect URI matches one of the patterns of OAUTH_SERVER_ALLOWED_REDIRECT_URIS.
+
+    The URI is split before it is compared: scheme, host and query must equal the
+    pattern's, the port too unless the pattern ends its host with ":*", and the path
+    must match the pattern's path, as an fnmatch pattern. A wildcard can therefore
+    never reach the host: "http://localhost:1@attacker.example/" has the host
+    attacker.example, and URIs with user information are refused anyway. Paths with
+    "." or ".." segments are refused, so that a path wildcard cannot leave its prefix.
+    """
+    if not isinstance(redirect_uri, str) or UNSAFE_CHARACTERS.search(redirect_uri):
+        return False
+    try:
+        uri = urlsplit(redirect_uri)
+        uri.port  # noqa: B018  # raises ValueError on an invalid port
+    except ValueError:
+        return False
+    if "@" in uri.netloc or "#" in redirect_uri or not uri.hostname or has_dot_segments(uri.path):
+        return False
+    patterns = [RedirectUriPattern.parse(pattern) for pattern in get_setting("OAUTH_SERVER_ALLOWED_REDIRECT_URIS")]
+    return any(pattern.matches(uri) for pattern in patterns)
+
+
+def client_metadata_error(request):
+    """
+    Check the client metadata in the body of a registration or update request.
+
+    Return None when it is acceptable, else an (RFC 7591 error, description) pair:
+    every redirect URI must be allowed.
+    """
+    try:
+        metadata = json.loads(request.body or b"{}")
+    except ValueError:
+        return "invalid_client_metadata", "The body is not valid JSON."
+    if not isinstance(metadata, dict):
+        return "invalid_client_metadata", "The body must be a JSON object."
+
+    redirect_uris = metadata.get("redirect_uris")
+    if (
+        not isinstance(redirect_uris, list)
+        or not redirect_uris
+        or not all(is_redirect_uri_allowed(uri) for uri in redirect_uris)
+    ):
+        return "invalid_redirect_uri", "The redirect URIs are not allowed on this server."
+    return None
+
+
+def get_client_address(request):
+    """
+    Return the address of the client that sent the request, as DRF identifies it.
+
+    Behind reverse proxies, REMOTE_ADDR is the proxy's address, shared by every user:
+    set REST_FRAMEWORK["NUM_PROXIES"] so that the address is read from
+    X-Forwarded-For. Without NUM_PROXIES, X-Forwarded-For is ignored: unlike DRF's
+    default, which would trust it as sent and let anyone pick a fresh address.
+    """
+    if api_settings.NUM_PROXIES is None:
+        return request.META.get("REMOTE_ADDR", "")
+    return BaseThrottle().get_ident(request)
+
+
+class RegistrationRateThrottle(SimpleRateThrottle):
+    """Limit dynamic registrations per client IP address, see get_client_address."""
+
+    scope = "oauth_server_registration"
+
+    def get_rate(self):
+        """Read the rate from OAUTH_SERVER_REGISTRATIONS_PER_HOUR."""
+        return f"{get_setting('OAUTH_SERVER_REGISTRATIONS_PER_HOUR')}/hour"
+
+    def get_ident(self, request):
+        """Return the client address, see get_client_address."""
+        return get_client_address(request)
+
+    def get_cache_key(self, request, view):
+        """One bucket per client address."""
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class AllowedRedirectUrisDCRPermission:
+    """
+    Let anyone register, but only with allowed redirect URIs, and a few times per hour.
+
+    Dynamic registration cannot prove who the client is: anyone can call itself
+    "Claude". The allowlist makes sure the authorization code can only be sent to
+    the redirect URIs of known clients.
+    """
+
+    def has_permission(self, request) -> bool:
+        """Check the client metadata of the registration request, then the rate per IP address."""
+        if client_metadata_error(request) is not None:
+            return False
+
+        return RegistrationRateThrottle().allow_request(request, None)

@@ -169,4 +169,5 @@ OAUTH2_PROVIDER = oauth2_provider_settings(
     allow_http_loopback=True,
 )
 OAUTH_SERVER_RESOURCES = ["http://testserver/mcp"]
+OAUTH_SERVER_ALLOWED_REDIRECT_URIS = ["https://client.example/callback", "http://localhost:*"]
 OAUTH_SERVER_CONSENT_HANDLER = "test_project.mcp_consent.FolderConsentHandler"

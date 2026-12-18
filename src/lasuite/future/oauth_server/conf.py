@@ -14,6 +14,15 @@ DEFAULTS = {
     "OAUTH_SERVER_AUTHORIZATION_REQUEST_LIFETIME": 10 * 60,
     # How long revoked or expired consents are kept before the purge, for history.
     "OAUTH_SERVER_CONSENT_RETENTION": 30 * 24 * 60 * 60,
+    # Redirect URIs a dynamically registered client may use, e.g.
+    # ["https://claude.ai/api/mcp/auth_callback", "http://localhost:*"]. Scheme, host
+    # and query must be equal; ":*" after the host accepts any port; the path is an
+    # fnmatch pattern, any path when empty. URIs with user information are refused.
+    "OAUTH_SERVER_ALLOWED_REDIRECT_URIS": [],
+    # Dynamic registrations allowed per client IP address and hour. Behind reverse
+    # proxies, set REST_FRAMEWORK["NUM_PROXIES"] so that the address is read from
+    # X-Forwarded-For: REMOTE_ADDR would be the proxy's, shared by every user.
+    "OAUTH_SERVER_REGISTRATIONS_PER_HOUR": 10,
     # Where the authorization endpoint sends a signed-in user to approve the request.
     # "{request_id}" is replaced. A path is resolved against the request's host.
     "OAUTH_SERVER_CONSENT_URL": "/oauth/consent/{request_id}",
@@ -89,6 +98,10 @@ def oauth2_provider_settings(  # noqa: PLR0913
         "COMPLIANT_BCP_RFC9700_REDIRECT_URI_SCHEME": not allow_http_loopback,
         "COMPLIANT_BCP_RFC9700_REDIRECT_URI_MATCHING": True,
         "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
+        "DCR_ENABLED": True,
+        "DCR_REGISTRATION_PERMISSION_CLASSES": (
+            "lasuite.future.oauth_server.permissions.AllowedRedirectUrisDCRPermission",
+        ),
         "OAUTH2_PROTECTED_RESOURCE_IDENTIFIER": resource,
         "OAUTH2_PROTECTED_RESOURCE_AUTHORIZATION_SERVERS": [issuer],
         "OAUTH2_PROTECTED_RESOURCE_NAME": resource_name,
