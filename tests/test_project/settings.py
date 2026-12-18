@@ -166,6 +166,7 @@ OAUTH2_PROVIDER = oauth2_provider_settings(
     issuer="http://testserver",
     resource="http://testserver/mcp",
     resource_name="Test project",
+    cimd_allowed_hosts=["client.example"],
     allow_http_loopback=True,
 )
 OAUTH_SERVER_RESOURCES = ["http://testserver/mcp"]

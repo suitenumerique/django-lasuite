@@ -7,6 +7,7 @@ from fnmatch import fnmatchcase
 from urllib.parse import unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
+from oauth2_provider.settings import oauth2_settings
 from rest_framework.settings import api_settings
 from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 
@@ -101,12 +102,22 @@ def is_client_allowed(application, redirect_uri=None):
     """
     Whether the current settings still allow a client, and the redirect URI it uses.
 
-    The allowlist is checked again every time a client is used, not only when it
-    registers: removing an entry from OAUTH_SERVER_ALLOWED_REDIRECT_URIS cuts off
-    the clients that relied on it. Clients created by hand in the admin are trusted
-    as they are.
+    The allowlists are checked again every time a client is used, not only when it
+    registers: removing an entry from OAUTH_SERVER_ALLOWED_REDIRECT_URIS, or a host
+    from CIMD_ALLOWED_HOSTS, cuts off the clients that relied on it. Clients that
+    identify with a metadata document (CIMD) are held to the redirect URI allowlist
+    too: DOT only checks that their document is well formed, so anyone able to
+    publish one on an allowed host would choose where the codes go. Clients
+    created by hand in the admin are trusted as they are.
     """
-    if application.registration_source != application.RegistrationSource.DCR:
+    source = application.registration_source
+    if source == application.RegistrationSource.CIMD:
+        # Exact hostnames only, even if CIMD_ALLOWED_HOSTS was set without
+        # oauth2_provider_settings: DOT also accepts "*" and ".example.com"
+        allowed_hosts = {host.lower() for host in oauth2_settings.CIMD_ALLOWED_HOSTS or [] if isinstance(host, str)}
+        if not oauth2_settings.CIMD_ENABLED or urlsplit(application.client_id).hostname not in allowed_hosts:
+            return False
+    elif source != application.RegistrationSource.DCR:
         return True
     redirect_uris = application.redirect_uris.split()
     if not redirect_uris or not all(is_redirect_uri_allowed(uri) for uri in redirect_uris):

@@ -31,6 +31,7 @@ def test_authorization_server_metadata(client):
     assert metadata["response_types_supported"] == ["code"]
     assert metadata["grant_types_supported"] == ["authorization_code", "refresh_token"]
     assert metadata["authorization_response_iss_parameter_supported"] is True
+    assert metadata["client_id_metadata_document_supported"] is True
     assert "none" in metadata["token_endpoint_auth_methods_supported"]
 
 

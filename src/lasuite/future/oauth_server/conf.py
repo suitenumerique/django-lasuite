@@ -3,6 +3,7 @@
 from functools import cache
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
 DEFAULTS = {
@@ -55,6 +56,7 @@ def oauth2_provider_settings(  # noqa: PLR0913
     issuer,
     resource,
     resource_name="",
+    cimd_allowed_hosts=(),
     access_token_lifetime=60 * 60,
     refresh_token_lifetime=30 * 24 * 60 * 60,
     allow_http_loopback=False,
@@ -102,9 +104,26 @@ def oauth2_provider_settings(  # noqa: PLR0913
         "DCR_REGISTRATION_PERMISSION_CLASSES": (
             "lasuite.future.oauth_server.permissions.AllowedRedirectUrisDCRPermission",
         ),
+        "CIMD_ENABLED": bool(cimd_allowed_hosts),
+        "CIMD_REGISTRATION_PERMISSION_CLASSES": ("oauth2_provider.cimd.HostAllowlistCIMDPermission",),
+        "CIMD_ALLOWED_HOSTS": list(cimd_allowed_hosts),
         "OAUTH2_PROTECTED_RESOURCE_IDENTIFIER": resource,
         "OAUTH2_PROTECTED_RESOURCE_AUTHORIZATION_SERVERS": [issuer],
         "OAUTH2_PROTECTED_RESOURCE_NAME": resource_name,
     }
     provider.update(overrides)
+    _check_cimd_allowed_hosts(provider["CIMD_ALLOWED_HOSTS"])
     return provider
+
+
+def _check_cimd_allowed_hosts(hosts):
+    """
+    Refuse CIMD hosts that cover more than one known host.
+
+    Whoever can publish a metadata document on an allowed host registers a client
+    under that host's name, shown as verified on the consent page: "*" would let
+    any site do so, and ".example.com" every subdomain, including user-hosted ones.
+    """
+    for host in hosts:
+        if not isinstance(host, str) or not host or "*" in host or host.startswith("."):
+            raise ImproperlyConfigured(f"CIMD allowed hosts must be exact hostnames, not {host!r}.")

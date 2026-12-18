@@ -1,14 +1,20 @@
 """Tests of the allowlists checked every time a client is used, not only at registration."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
+from oauth2_provider import cimd
 from oauth2_provider.models import get_application_model, get_grant_model
 
+from lasuite.future.oauth_server.conf import oauth2_provider_settings
 from lasuite.future.oauth_server.models import Consent
 from tests.oauth_flow import (
+    ISSUER,
     REDIRECT_URI,
+    RESOURCE,
     approve,
     authorize_params,
     consent_url,
@@ -20,6 +26,7 @@ from tests.oauth_flow import (
 
 pytestmark = pytest.mark.django_db
 
+CIMD_CLIENT_ID = "https://client.example/mcp/client.json"
 OTHER_ALLOWLIST = ["https://other.example/callback"]
 
 
@@ -38,6 +45,20 @@ def register_client(http_client, redirect_uri=REDIRECT_URI):
     )
     assert response.status_code == 201, response.content
     return get_application_model().objects.get(client_id=response.json()["client_id"])
+
+
+@pytest.fixture(name="cimd_document")
+def cimd_document_fixture(monkeypatch):
+    """Serve the metadata document of a CIMD client; return it so that tests can change it."""
+    document = {
+        "client_id": CIMD_CLIENT_ID,
+        "client_name": "Claude",
+        "redirect_uris": [REDIRECT_URI],
+        "token_endpoint_auth_method": "none",
+        "grant_types": ["authorization_code", "refresh_token"],
+    }
+    monkeypatch.setattr(cimd.SafeMetadataFetcher, "fetch", lambda _self, _client_id: (dict(document), 300))
+    return document
 
 
 def assert_refused_without_redirect(response):
@@ -100,6 +121,39 @@ def test_loopback_port_must_be_allowed(logged_client, settings):
     assert "/oauth/consent/" in same_port["Location"]
 
 
+def test_cimd_client_with_an_allowed_redirect_uri(logged_client, cimd_document):
+    """A client identified by its metadata document connects when its redirect URI is allowed."""
+    tokens = full_flow(logged_client, SimpleNamespace(client_id=CIMD_CLIENT_ID))
+
+    assert "access_token" in tokens
+    application = get_application_model().objects.get(client_id=CIMD_CLIENT_ID)
+    assert application.registration_source == application.RegistrationSource.CIMD
+
+
+def test_cimd_client_cannot_use_a_redirect_uri_outside_the_allowlist(logged_client, cimd_document):
+    """Anyone able to publish a document on an allowed host does not choose where codes go."""
+    cimd_document["redirect_uris"] = ["https://attacker.example/steal"]
+
+    response = logged_client.get(
+        "/oauth/authorize/",
+        authorize_params(SimpleNamespace(client_id=CIMD_CLIENT_ID), redirect_uri="https://attacker.example/steal"),
+    )
+
+    assert_refused_without_redirect(response)
+    assert not get_grant_model().objects.exists()
+
+
+def test_removing_a_cimd_host_cuts_off_its_clients(logged_client, cimd_document, settings):
+    """A host removed from CIMD_ALLOWED_HOSTS stops its clients, even with a cached document."""
+    client = SimpleNamespace(client_id=CIMD_CLIENT_ID)
+    tokens = full_flow(logged_client, client)
+
+    settings.OAUTH2_PROVIDER = {**settings.OAUTH2_PROVIDER, "CIMD_ALLOWED_HOSTS": ["other.example"]}
+
+    assert_refused_without_redirect(logged_client.get("/oauth/authorize/", authorize_params(client)))
+    assert refresh(logged_client, client, tokens["refresh_token"]).json()["error"] == "invalid_grant"
+
+
 def test_clients_created_by_hand_are_not_held_to_the_allowlist(logged_client, settings):
     """The allowlist governs anonymous registrations; clients created in the admin are trusted."""
     client = get_application_model().objects.create(
@@ -112,3 +166,20 @@ def test_clients_created_by_hand_are_not_held_to_the_allowlist(logged_client, se
     settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = OTHER_ALLOWLIST
 
     assert "access_token" in full_flow(logged_client, client)
+
+
+@pytest.mark.parametrize("host", ["*", ".example", "*.example", ""])
+def test_cimd_allowed_hosts_must_be_exact(host):
+    """A wildcard CIMD host would let any site register a client under a verified-looking name."""
+    with pytest.raises(ImproperlyConfigured):
+        oauth2_provider_settings(issuer=ISSUER, resource=RESOURCE, cimd_allowed_hosts=["client.example", host])
+
+
+@pytest.mark.parametrize("hosts", [["*"], [".example"]])
+def test_cimd_clients_need_an_exact_host_at_use(logged_client, cimd_document, settings, hosts):
+    """Wildcards set without oauth2_provider_settings are not honoured either."""
+    settings.OAUTH2_PROVIDER = {**settings.OAUTH2_PROVIDER, "CIMD_ALLOWED_HOSTS": hosts}
+
+    response = logged_client.get("/oauth/authorize/", authorize_params(SimpleNamespace(client_id=CIMD_CLIENT_ID)))
+
+    assert_refused_without_redirect(response)
