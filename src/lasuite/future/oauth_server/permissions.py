@@ -97,12 +97,18 @@ def is_redirect_uri_allowed(redirect_uri):
     return any(pattern.matches(uri) for pattern in patterns)
 
 
+# Grants a client may use: a user always signs in and consents. DOT does not enforce
+# OAUTH2_GRANT_TYPES_SUPPORTED, which only fills the server metadata.
+ALLOWED_GRANT_TYPES = {"authorization_code", "refresh_token"}
+
+
 def client_metadata_error(request):
     """
     Check the client metadata in the body of a registration or update request.
 
     Return None when it is acceptable, else an (RFC 7591 error, description) pair:
-    every redirect URI must be allowed.
+    every redirect URI must be allowed, and the client may only use the
+    authorization code grant, so that no token is ever issued without a user.
     """
     try:
         metadata = json.loads(request.body or b"{}")
@@ -110,6 +116,14 @@ def client_metadata_error(request):
         return "invalid_client_metadata", "The body is not valid JSON."
     if not isinstance(metadata, dict):
         return "invalid_client_metadata", "The body must be a JSON object."
+
+    grant_types = metadata.get("grant_types", ["authorization_code"])
+    if (
+        not isinstance(grant_types, list)
+        or "authorization_code" not in grant_types
+        or not all(isinstance(grant, str) and grant in ALLOWED_GRANT_TYPES for grant in grant_types)
+    ):
+        return "invalid_client_metadata", "Only the authorization_code and refresh_token grants are allowed."
 
     redirect_uris = metadata.get("redirect_uris")
     if (
@@ -155,7 +169,7 @@ class RegistrationRateThrottle(SimpleRateThrottle):
 
 class AllowedRedirectUrisDCRPermission:
     """
-    Let anyone register, but only with allowed redirect URIs, and a few times per hour.
+    Let anyone register, but only with allowed redirect URIs and the authorization code grant, and a few times per hour.
 
     Dynamic registration cannot prove who the client is: anyone can call itself
     "Claude". The allowlist makes sure the authorization code can only be sent to

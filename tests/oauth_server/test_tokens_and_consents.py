@@ -2,23 +2,28 @@
 
 import base64
 from datetime import timedelta
+from urllib.parse import urlencode
 
 import pytest
 from django.core.management import call_command
 from django.utils import timezone
 from oauth2_provider.models import (
     get_access_token_model,
+    get_application_model,
     get_grant_model,
     get_refresh_token_model,
 )
+from oauthlib.common import Request as OAuthlibRequest
 from test_project import mcp_consent
 
 from lasuite.future.oauth_server.conf import get_consent_handler
 from lasuite.future.oauth_server.consent import ConsentHandler
 from lasuite.future.oauth_server.models import AuthorizationRequest, Consent
 from lasuite.future.oauth_server.services import ConsentNotActiveError, purge_expired, replace_resources
+from lasuite.future.oauth_server.validators import ConsentOAuth2Validator
 from tests.factories import UserFactory
 from tests.oauth_flow import (
+    FORM,
     RESOURCE,
     approve,
     consent_url,
@@ -93,6 +98,113 @@ def test_confidential_client_must_authenticate(logged_client):
 
     assert without_secret.status_code == 401
     assert with_secret.status_code == 200, with_secret.content
+
+
+@pytest.mark.parametrize("resource", [RESOURCE, None])
+def test_client_credentials_grant_is_refused(client, resource):
+    """No token without a user, even for a client_credentials client created by hand."""
+    get_application_model().objects.create(
+        client_id="machine",
+        name="Machine",
+        client_type="confidential",
+        client_secret="s3cret",
+        authorization_grant_type="client-credentials",
+    )
+
+    response = token_request(
+        client,
+        {
+            "grant_type": "client_credentials",
+            "client_id": "machine",
+            "client_secret": "s3cret",
+            "resource": resource,
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "unsupported_grant_type"
+    assert not get_access_token_model().objects.exists()
+
+
+def test_validator_refuses_grants_without_user():
+    """Second layer, for a product that would mount DOT's own token view: the validator refuses too."""
+    application = get_application_model().objects.create(
+        client_id="machine", client_type="confidential", authorization_grant_type="client-credentials"
+    )
+    request = OAuthlibRequest("http://testserver/oauth/token/")
+    request.client = application
+
+    assert not ConsentOAuth2Validator().validate_grant_type("machine", "client_credentials", application, request)
+
+
+@pytest.fixture(name="authenticate_calls")
+def authenticate_calls_fixture(monkeypatch):
+    """Record the password checks DOT would make, accepting "right-password" only."""
+    calls = []
+
+    def authenticate(_request=None, **credentials):
+        calls.append(credentials["username"])
+        return UserFactory() if credentials.get("password") == "right-password" else None
+
+    monkeypatch.setattr("oauth2_provider.oauth2_validators.authenticate", authenticate)
+    return calls
+
+
+def test_password_grant_cannot_tell_right_passwords_from_wrong_ones(client, authenticate_calls):
+    """The token endpoint must not be a password oracle: no password is ever checked."""
+    public_client = create_public_client()
+
+    def try_password(password):
+        return token_request(
+            client,
+            {
+                "grant_type": "password",
+                "client_id": public_client.client_id,
+                "username": "admin@example.com",
+                "password": password,
+            },
+        )
+
+    wrong, right = try_password("wrong-password"), try_password("right-password")
+
+    assert (wrong.status_code, wrong.content) == (right.status_code, right.content)
+    assert right.status_code == 400
+    assert right.json()["error"] == "unsupported_grant_type"
+    assert right["Cache-Control"] == "no-store"
+    assert authenticate_calls == []
+    assert not get_access_token_model().objects.exists()
+
+
+def test_validator_never_checks_passwords(authenticate_calls):
+    """Second layer: the validator refuses users without calling authenticate()."""
+    request = OAuthlibRequest("http://testserver/oauth/token/")
+
+    assert not ConsentOAuth2Validator().validate_user("admin@example.com", "right-password", None, request)
+    assert authenticate_calls == []
+
+
+@pytest.mark.parametrize(
+    ("query", "data"),
+    [
+        # DOT reads params["device_code"] before oauthlib: a server error without this check
+        ("", {"grant_type": "urn:ietf:params:oauth:grant-type:device_code"}),
+        ("", {"grant_type": "implicit"}),
+        ("", {"grant_type": "unknown"}),
+        ("", {"client_id": "public-client"}),
+        # oauthlib also reads the query string
+        ("?grant_type=password", {"username": "admin@example.com", "password": "right-password"}),
+        ("?grant_type=password", {"grant_type": "authorization_code"}),
+    ],
+)
+def test_token_endpoint_refuses_other_grants_before_dot(client, authenticate_calls, query, data):
+    """Every grant but authorization_code and refresh_token is refused before DOT and oauthlib run."""
+    create_public_client()
+
+    response = client.post(f"/oauth/token/{query}", urlencode(data), content_type=FORM)
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "unsupported_grant_type"
+    assert authenticate_calls == []
 
 
 def test_refresh_rotates_and_detects_reuse(logged_client):

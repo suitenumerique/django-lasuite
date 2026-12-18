@@ -15,12 +15,14 @@ from oauth2_provider.exceptions import OAuthToolkitError
 from oauth2_provider.models import get_application_model
 from oauth2_provider.oauth2_validators import is_valid_resource_uri
 from oauth2_provider.views.base import BaseAuthorizationView
+from oauth2_provider.views.base import TokenView as DOTTokenView
 from oauth2_provider.views.dynamic_client_registration import DynamicClientRegistrationManagementView
 from oauthlib.oauth2.rfc6749.errors import CustomOAuth2Error
 
 from .conf import get_setting
 from .models import AuthorizationRequest
 from .permissions import (
+    ALLOWED_GRANT_TYPES,
     client_metadata_error,
 )
 
@@ -98,12 +100,41 @@ class ClientConfigurationView(DynamicClientRegistrationManagementView):
 
     DOT checks DCR_REGISTRATION_PERMISSION_CLASSES on registration only: without this
     check, a client registered with an allowed redirect URI could replace it with any
-    other one, and authorization codes would go there.
+    other one, and authorization codes would go there, or switch to a grant without user.
     """
 
     def put(self, request, *args, **kwargs):
-        """Refuse an update registration would refuse, such as another redirect URI, then let DOT apply it."""
+        """Refuse an update registration would refuse, such as another redirect URI or grant, then let DOT apply it."""
         error = client_metadata_error(request)
         if error is not None:
             return JsonResponse({"error": error[0], "error_description": error[1]}, status=400)
         return super().put(request, *args, **kwargs)
+
+
+def _error(status, error, description):
+    """Return an OAuth error of the token and revocation endpoints (RFC 6749 section 5.2)."""
+    response = JsonResponse({"error": error, "error_description": description}, status=status)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+class TokenView(DOTTokenView):
+    """
+    The token endpoint, limited to the authorization code and refresh token grants.
+
+    DOT serves every grant on this endpoint, and refusing the others in the
+    validator comes too late: for grant_type=password, oauthlib checks the user's
+    password before the grant type, and answers differently whether it is right or
+    wrong. Anyone could then guess passwords here, without limit. Other grants are
+    now refused before DOT and oauthlib see the request.
+    """
+
+    def post(self, request, *args, **kwargs):
+        """Refuse any grant but authorization_code and refresh_token, then let DOT answer."""
+        # oauthlib also reads the query string: one value in all, and an allowed one
+        grant_types = request.GET.getlist("grant_type") + request.POST.getlist("grant_type")
+        if len(grant_types) != 1 or grant_types[0] not in ALLOWED_GRANT_TYPES:
+            return _error(
+                400, "unsupported_grant_type", "Only the authorization_code and refresh_token grants are supported."
+            )
+        return super().post(request, *args, **kwargs)

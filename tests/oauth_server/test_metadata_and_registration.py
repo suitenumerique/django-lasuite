@@ -236,6 +236,67 @@ def test_invalid_redirect_uri_pattern_is_reported(settings, pattern):
         is_redirect_uri_allowed("https://client.example/callback")
 
 
+@pytest.mark.parametrize(
+    "grant_types",
+    [
+        ["client_credentials"],
+        ["password"],
+        ["implicit"],
+        ["urn:ietf:params:oauth:grant-type:device_code"],
+        ["authorization_code", "client_credentials"],
+        ["refresh_token"],
+        "authorization_code",
+    ],
+)
+def test_registration_refuses_grants_without_user(client, grant_types):
+    """Only the authorization code grant may be registered: other grants issue tokens without consent."""
+    response = register(
+        client,
+        {
+            "redirect_uris": ["https://client.example/callback"],
+            "grant_types": grant_types,
+            "token_endpoint_auth_method": "client_secret_post",
+        },
+    )
+
+    assert response.status_code == 401
+    assert not get_application_model().objects.exists()
+
+
+def test_registration_with_authorization_code_and_refresh_token(client):
+    """The grants MCP clients declare are accepted."""
+    response = register(
+        client,
+        {
+            "redirect_uris": ["https://client.example/callback"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+
+    assert response.status_code == 201, response.content
+
+
+def test_configuration_update_refuses_grants_without_user(client):
+    """A registered client cannot switch to client_credentials afterwards."""
+    registration = register(
+        client,
+        {"client_name": "Le Chat", "redirect_uris": ["https://client.example/callback"]},
+    ).json()
+
+    response = Client(enforce_csrf_checks=True).put(
+        registration["registration_client_uri"],
+        json.dumps({"redirect_uris": ["https://client.example/callback"], "grant_types": ["client_credentials"]}),
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {registration['registration_access_token']}"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_client_metadata"
+    application = get_application_model().objects.get(client_id=registration["client_id"])
+    assert application.authorization_grant_type == "authorization-code"
+
+
 def test_registration_refuses_dot_segments_under_a_path_wildcard(client, settings):
     """Under "/oauth/*", "/oauth/../evil" would send the code to "/evil": it cannot be registered."""
     settings.OAUTH_SERVER_ALLOWED_REDIRECT_URIS = ["https://client.example/oauth/*"]
