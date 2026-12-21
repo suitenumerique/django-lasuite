@@ -47,11 +47,20 @@ OIDC_OP_TOKEN_ENDPOINT = "https://your-provider.com/token"
 OIDC_OP_USER_ENDPOINT = "https://your-provider.com/userinfo"
 OIDC_OP_INTROSPECTION_ENDPOINT = "https://your-provider.com/token/introspect"
 OIDC_OP_USER_ENDPOINT_FORMAT = "AUTO"  # AUTO, JSON, or JWT
+
+# How the resource server authenticates to the introspection endpoint
+OIDC_RS_INTROSPECTION_AUTH_METHOD = "client_secret_post"  # or "client_secret_basic"
 ```
 
 The `OIDC_RS_CLIENT_ID` and `OIDC_RS_CLIENT_SECRET` settings identify the resource
 server's client for token introspection. They are distinct from the `OIDC_RP_*`
 settings used for OIDC login.
+
+`OIDC_RS_INTROSPECTION_AUTH_METHOD` defaults to `client_secret_post`, which sends
+the client id and secret in the request body. Set it to `client_secret_basic` for
+authorization servers that require an HTTP Basic `Authorization` header, such as
+Pocket ID. RFC 6749 requires authorization servers to support HTTP Basic, so
+`client_secret_basic` works with any server that follows it.
 
 ### URLs Configuration
 
