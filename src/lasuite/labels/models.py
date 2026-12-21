@@ -482,6 +482,11 @@ class LabelAuditEvent(models.Model):
         on_delete=models.SET_NULL,
         related_name="+",
     )
+    actor_reference = models.CharField(
+        help_text=_("the actor's identifier at the time of the act, kept even when the account is deleted"),
+        max_length=255,
+        blank=True,
+    )
     actor_clearance = models.JSONField(
         help_text=_("the actor's clearance at the time of the act, if known"),
         null=True,
@@ -491,6 +496,9 @@ class LabelAuditEvent(models.Model):
     label = models.JSONField(help_text=_("the label after the act"), null=True, blank=True)
     profile_version = models.PositiveIntegerField(
         help_text=_("the profile version the act was performed under"), default=0
+    )
+    profile_code = models.CharField(
+        help_text=_("the profile code the act was performed under"), max_length=64, blank=True, default=""
     )
     reason_code = models.CharField(
         help_text=_("machine readable reason, e.g. labels.authority.clearance"),
