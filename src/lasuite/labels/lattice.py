@@ -37,6 +37,9 @@ from .joins import BOOL, CHAIN, SUBSET, Join, Value, join_for
 #: Separates the dimension code from the value code in an atom.
 SEPARATOR = ":"
 
+#: Separates atoms in their stored form; codes may not contain it.
+ATOM_SEPARATOR = "|"
+
 Values = Mapping[str, Any]
 
 
@@ -52,11 +55,11 @@ class Dimension:
         """Reject codes that make the atom namespace ambiguous."""
         if not self.code:
             raise LabelError("a dimension must have a non-empty code")
-        if SEPARATOR in self.code:
-            raise LabelError(f"dimension code {self.code!r} cannot contain {SEPARATOR!r}")
+        if SEPARATOR in self.code or ATOM_SEPARATOR in self.code:
+            raise LabelError(f"dimension code {self.code!r} cannot contain a separator")
         for value in getattr(self.operator, "values", ()):
-            if SEPARATOR in value.code:
-                raise LabelError(f"value code {value.code!r} cannot contain {SEPARATOR!r}")
+            if SEPARATOR in value.code or ATOM_SEPARATOR in value.code:
+                raise LabelError(f"value code {value.code!r} cannot contain a separator")
 
     def validate(self, value):
         """Check the value against the dimension's domain."""

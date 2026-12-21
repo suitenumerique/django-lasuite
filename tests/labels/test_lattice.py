@@ -179,6 +179,15 @@ def test_value_codes_cannot_contain_the_separator():
         Lattice.from_spec([{"code": "a", "join": "union", "values": [{"code": "x:y"}]}])
 
 
+def test_codes_cannot_contain_the_stored_atom_separator():
+    """The stored atom column would otherwise become ambiguous."""
+    with pytest.raises(LabelError, match="cannot contain"):
+        Lattice.from_spec([{"code": "a|b", "join": "or"}])
+
+    with pytest.raises(LabelError, match="cannot contain"):
+        Lattice.from_spec([{"code": "a", "join": "union", "values": [{"code": "x|y"}]}])
+
+
 def test_duplicate_dimension_codes_are_rejected():
     """Two dimensions with one code would shadow each other."""
     with pytest.raises(LabelError, match="duplicate dimension"):

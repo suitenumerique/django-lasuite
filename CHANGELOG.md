@@ -19,6 +19,7 @@ and this project adheres to
 - 🏷️(labels) compile the active profile once per process
 - 🏷️(labels) validate the active profile with system checks
 - 🏷️(labels) record every labelling act in an append-only journal
+- 🏷️(labels) add the label-aware model mixin and its drift report
 
 ## [1.4.0] - 2026-12-18
 

@@ -1,11 +1,14 @@
 """Test boot checks for warnings, errors and crash safety."""
 
+from types import SimpleNamespace
+
 import pytest
 from django.core.checks import Error
-from django.db import OperationalError
+from django.db import OperationalError, models
+from test_project.labels_app.models import LabeledDocument
 
 from lasuite.labels import compile as labels_compile
-from lasuite.labels.checks import check_active_profile, messages_for
+from lasuite.labels.checks import check_active_profile, check_labelled_models, messages_for
 from lasuite.labels.compile import CompiledProfile
 from lasuite.labels.contract import Violation
 from lasuite.labels.lattice import Lattice
@@ -138,6 +141,44 @@ def test_the_boot_check_compiles_the_profile_once(profile, django_assert_max_num
 
 
 @pytest.mark.django_db
+def test_the_queue_index_is_reported_when_missing(profile, monkeypatch):
+    """The index is the application's job, and the check is how it learns."""
+    monkeypatch.setattr(LabeledDocument._meta, "indexes", [])
+
+    messages = check_labelled_models()
+
+    assert [message.id for message in messages] == ["labels.W004"]
+
+
+def test_a_model_missing_mixin_fields_is_an_error(monkeypatch):
+    """A model must carry every field the mixin relies on."""
+    fake = SimpleNamespace(
+        _meta=SimpleNamespace(label="labels_app.Broken", fields=[SimpleNamespace(name="title")], indexes=[])
+    )
+    monkeypatch.setattr("lasuite.labels.mixins.labelled_models", lambda: [fake])
+
+    messages = check_labelled_models()
+
+    assert [message.id for message in messages] == ["labels.E004"]
+
+
+@pytest.mark.django_db
+def test_a_correct_model_raises_nothing(profile):
+    """The reference model declares the index, so the check is silent."""
+    assert check_labelled_models() == []
+
+
+def test_every_check_is_registered():
+    """An unregistered check does not run."""
+    from django.core.checks.registry import registry  # noqa: PLC0415
+
+    registered = set(registry.registered_checks)
+
+    assert check_active_profile in registered
+    assert check_labelled_models in registered
+
+
+@pytest.mark.django_db
 def test_a_profile_without_a_primary_is_an_error(profile, monkeypatch):
     """A missing primary dimension is an error."""
     without_primary = Lattice.from_spec(
@@ -178,3 +219,12 @@ def test_a_profile_that_cannot_be_compiled_is_an_error(db):
 
     assert "labels.E006" in [message.id for message in messages]
     assert "labels.W001" not in [message.id for message in messages]
+
+
+@pytest.mark.django_db
+def test_a_descending_index_counts_as_the_queue_index(profile, monkeypatch):
+    """A descending index covers label_state."""
+    descending = models.Index(fields=["-label_state"], name="labels_app_doc_desc_provisional")
+    monkeypatch.setattr(LabeledDocument._meta, "indexes", [descending])
+
+    assert check_labelled_models() == []
