@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(oidc) allow HTTP Basic client auth for token introspection
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

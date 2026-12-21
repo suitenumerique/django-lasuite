@@ -2,8 +2,11 @@
 
 # pylint: disable=W0212
 
+import base64
+
 import pytest
 import responses
+from django.core.exceptions import ImproperlyConfigured
 from joserfc.errors import MissingKeyTypeError
 from joserfc.jwk import KeySet, RSAKey
 from requests.exceptions import HTTPError
@@ -128,6 +131,41 @@ def test_get_introspection_success(authorization_server_client):
     assert request_kwargs["verify"] is False
     assert request_kwargs["timeout"] == 5
     assert request_kwargs["proxies"]["https"] == TEST_PROXY["https"]
+
+    assert "Authorization" not in responses.calls[0].request.headers
+
+
+@responses.activate
+def test_get_introspection_client_secret_basic(settings):
+    """Credentials go form-encoded in an HTTP Basic header, not in the body."""
+    settings.OIDC_OP_URL = "https://auth.example.com/api/v2"
+    settings.OIDC_VERIFY_SSL = True
+    settings.OIDC_TIMEOUT = 5
+    settings.OIDC_PROXY = None
+    settings.OIDC_OP_INTROSPECTION_ENDPOINT = INTROSPECTION_URL
+    settings.OIDC_RS_INTROSPECTION_AUTH_METHOD = "client_secret_basic"
+    responses.post(INTROSPECTION_URL, body="introspection response")
+
+    result = AuthorizationServerClient().get_introspection("my:client", "s3cr3t/+&", "token")
+
+    assert result == "introspection response"
+    request = responses.calls[0].request
+    expected = base64.b64encode(b"my%3Aclient:s3cr3t%2F%2B%26").decode()
+    assert request.headers["Authorization"] == f"Basic {expected}"
+    assert request.body == "token=token"
+
+
+def test_authorization_server_client_invalid_auth_method(settings):
+    """An unknown introspection auth method is rejected at instantiation."""
+    settings.OIDC_OP_URL = "https://auth.example.com/api/v2"
+    settings.OIDC_VERIFY_SSL = True
+    settings.OIDC_TIMEOUT = 5
+    settings.OIDC_PROXY = None
+    settings.OIDC_OP_INTROSPECTION_ENDPOINT = INTROSPECTION_URL
+    settings.OIDC_RS_INTROSPECTION_AUTH_METHOD = "private_key_jwt"
+
+    with pytest.raises(ImproperlyConfigured, match="OIDC_RS_INTROSPECTION_AUTH_METHOD"):
+        AuthorizationServerClient()
 
 
 @responses.activate

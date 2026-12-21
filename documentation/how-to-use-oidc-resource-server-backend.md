@@ -47,11 +47,24 @@ OIDC_OP_TOKEN_ENDPOINT = "https://your-provider.com/token"
 OIDC_OP_USER_ENDPOINT = "https://your-provider.com/userinfo"
 OIDC_OP_INTROSPECTION_ENDPOINT = "https://your-provider.com/token/introspect"
 OIDC_OP_USER_ENDPOINT_FORMAT = "AUTO"  # AUTO, JSON, or JWT
+
+# How the resource server authenticates to the introspection endpoint
+OIDC_RS_INTROSPECTION_AUTH_METHOD = "client_secret_post"  # or "client_secret_basic"
 ```
 
 The `OIDC_RS_CLIENT_ID` and `OIDC_RS_CLIENT_SECRET` settings identify the resource
 server's client for token introspection. They are distinct from the `OIDC_RP_*`
 settings used for OIDC login.
+
+`OIDC_RS_INTROSPECTION_AUTH_METHOD` defaults to `client_secret_post`, which sends
+the client id and secret in the request body. Set it to `client_secret_basic` for
+authorization servers that require an HTTP Basic `Authorization` header, such as
+Pocket ID. RFC 7662 leaves the authentication method of the introspection endpoint
+to each authorization server, so check which one yours accepts.
+
+Any other value disables Resource Server authentication, as a missing required
+setting does. Django still starts, bearer requests fail, and the cause is logged
+at debug level by `lasuite.oidc_resource_server.authentication`.
 
 ### URLs Configuration
 
