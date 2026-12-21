@@ -59,8 +59,12 @@ settings used for OIDC login.
 `OIDC_RS_INTROSPECTION_AUTH_METHOD` defaults to `client_secret_post`, which sends
 the client id and secret in the request body. Set it to `client_secret_basic` for
 authorization servers that require an HTTP Basic `Authorization` header, such as
-Pocket ID. RFC 6749 requires authorization servers to support HTTP Basic, so
-`client_secret_basic` works with any server that follows it.
+Pocket ID. RFC 7662 leaves the authentication method of the introspection endpoint
+to each authorization server, so check which one yours accepts.
+
+Any other value disables Resource Server authentication, as a missing required
+setting does. Django still starts, bearer requests fail, and the cause is logged
+at debug level by `lasuite.oidc_resource_server.authentication`.
 
 ### URLs Configuration
 
