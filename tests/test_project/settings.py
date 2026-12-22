@@ -24,6 +24,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "lasuite.labels",
+    "test_project.labels_app",
     "lasuite.malware_detection",
     "lasuite.oidc_login",
     "test_project.user",
@@ -133,6 +135,9 @@ OIDC_RP_CLIENT_ID = "lasuite"
 OIDC_RP_CLIENT_SECRET = "lasuite"
 OIDC_USERINFO_FULLNAME_FIELDS = ["first_name", "last_name"]
 OIDC_FALLBACK_TO_EMAIL_FOR_IDENTIFICATION = True
+
+#  - Labels module
+LABELS_LABELLED_MODELS = ["labels_app.LabeledDocument"]
 
 #  - OIDC resource server module
 OIDC_RS_AUDIENCE_CLAIM = "client_id"
